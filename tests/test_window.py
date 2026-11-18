@@ -270,6 +270,17 @@ def test_dock_windows_snap_in_by_drag(app, win):
     assert win.dock_header.isFloating() and win.dock_files.isFloating()
 
 
+def test_dock_popout_stays_on_screen(app, win):
+    screen = win.screen().availableGeometry()
+    win.resize(screen.width(), screen.height())            # the viewer fills the screen
+    win.move(screen.topLeft())
+    app.processEvents()
+    p = win.popout_position(win.dock_files)
+    assert p.x() + win.dock_files.width() <= screen.right() and p.y() + win.dock_files.height() <= screen.bottom()
+    assert p.x() >= screen.left() and p.y() >= screen.top()
+    win.resize(1200, 800)
+
+
 def test_dock_snapper(app, win):
     """corgicam's own edge snap: the band shows in the edge zone and a release there docks the window."""
     from qtpy import QtGui, QtWidgets

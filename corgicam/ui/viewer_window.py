@@ -278,12 +278,23 @@ class ViewerWindow(ThemedWindow):
 
     def _show_dock(self, dock: QtWidgets.QDockWidget, on: bool) -> None:
         if on and dock.isFloating() and not dock.isVisible():
-            # first appearance: pop out next to the main window
-            g = self.frameGeometry()
-            dock.move(g.right() + 8, g.top() + 60)
+            dock.move(self.popout_position(dock))
         dock.setVisible(on)
         if on:
             dock.raise_()
+
+    def popout_position(self, dock: QtWidgets.QDockWidget) -> QtCore.QPoint:
+        """Where a dock first appears: to the right of the viewer, pulled back onto the viewer's screen (over it, if the
+        viewer fills the screen) so the window is never off-screen."""
+        g = self.frameGeometry()
+        x, y = g.right() + 8, g.top() + 60
+        screen = self.screen() or QtGui.QGuiApplication.primaryScreen()
+        if screen is not None:
+            a = screen.availableGeometry()
+            size = dock.size() if dock.size().isValid() else dock.sizeHint()
+            x = max(a.left(), min(x, a.right() - size.width() - 8))
+            y = max(a.top(), min(y, a.bottom() - size.height() - 8))
+        return QtCore.QPoint(x, y)
 
     def _act(self, text: str, slot=None, shortcut=None, checkable: bool = False, checked: bool = False, tip: str = "") -> QtGui.QAction:
         a = QtGui.QAction(text, self)
