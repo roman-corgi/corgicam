@@ -46,7 +46,7 @@ class DisplaySettings:
     limit_mode: str = "zscale"
     user_lo: float | None = None
     user_hi: float | None = None
-    cmap: str = "roman"
+    cmap: str = "roman2"
     invert: bool = False
     contrast: float = 1.0
     bias: float = 0.5

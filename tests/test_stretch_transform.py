@@ -38,9 +38,21 @@ def test_stretches_and_inverse():
     assert st.contrast_bias(np.array([0.25]), 2.0, 0.5)[0] == 0.0
 
 
-def test_roman_map_is_default_and_monotonic():
+def test_roman2_is_default_and_uniform():
     from corgicam.core.session import DisplaySettings
-    assert DisplaySettings().cmap == "roman" and st.COLORMAPS[0] == "roman"
+    assert DisplaySettings().cmap == "roman2" and st.COLORMAPS[0] == "roman2"
+    t = st.lut("roman2").astype(float) / 255
+    # perceptually uniform: OKLab lightness within 4 % of a straight line from black to white (the 8-bit floor near black costs 3 %)
+    lin = np.where(t <= 0.04045, t / 12.92, ((t + 0.055) / 1.055) ** 2.4)
+    lms = lin @ np.array([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566], [0.0883024619, 0.2817188376, 0.6299787005]]).T
+    L = np.cbrt(lms) @ np.array([0.2104542553, 0.7936177850, -0.0040720468])
+    x = np.linspace(0, 1, 256)
+    assert np.abs(L - x).max() < 0.04 and tuple(st.lut("roman2")[0]) == (0, 0, 0) and tuple(st.lut("roman2")[-1]) == (255, 255, 255)
+    r, g, b = st.lut("roman2")[77]
+    assert r > g and b > r                       # purple shadows: red above green, blue above both
+
+
+def test_roman_map_is_monotonic():
     t = st.lut("roman")
     assert tuple(t[0]) == (0, 0, 0) and tuple(t[-1]) == (255, 255, 255)
     assert tuple(t[51]) == (0, 39, 107) and tuple(t[199]) == (112, 203, 255)      # navy at 0.2, light blue at 0.78

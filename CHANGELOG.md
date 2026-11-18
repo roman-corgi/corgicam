@@ -20,7 +20,8 @@ list with LRU cache; five themes; xpra remote recipe; 20 offscreen tests.
 - The readout section is "Info" with the file name on its title bar; the zoom readout and the − + Fit 1:1 buttons
   float in the image's top-right corner (gone from the toolbar); Cuts and statistics is a third dock window (`T`)
   like Header and Files; the Files window got Open folder… (shows that folder only) and Add files… buttons.
-- "roman" colour map (black, Roman navy, Roman light blue, white) and it is the default.
+- "roman" colour map (black, Roman navy, Roman light blue, white); then "roman2", perceptually uniform (OKLab lightness
+  linear, purple-tinged shadows, Roman light blue mid-tones; `tools/make_roman_cmap.py`), became the default.
 - Panes (View menu): up to nine tiled views, each with its own file, layer and slice; Add pane (Ctrl+N, then pick the
   extension on the pane's bar), Extensions side by side, Cube slices side by side (Shift+E), Files side by side (Files window); locks across panes for pan/zoom, scale and
   limits, colour, cube slice, file stepping and cursor (per-pane display settings when a lock is off); the readout and

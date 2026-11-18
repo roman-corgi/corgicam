@@ -388,7 +388,7 @@ class ViewerWindow(ThemedWindow):
         hint = QtWidgets.QLabel("right-drag on the image: contrast (up/down) and bias (left/right)")
         hint.setProperty("role", "hint")
         grid.addWidget(hint, 2, 0, 1, 5)
-        self.display_popover = Popover("display", body, self.colorbar, container)
+        self.display_popover = Popover("Display", body, self.colorbar, container)
 
     @staticmethod
     def _panel(widget: QtWidgets.QWidget) -> Panel:

@@ -360,7 +360,7 @@ def test_files_window_folder(app, win, sample_dir, tmp_path):
 def test_dq_overlay_dialog(app, win):
     from corgicam.core import dqstyle
     win.show_frame(0)
-    assert win.session.display.cmap == "roman"
+    assert win.session.display.cmap == "roman2"
     assert win.dq_dialog is None
     win.a_dq.setChecked(True)
     win.show_dq_dialog()

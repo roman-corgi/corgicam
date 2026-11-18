@@ -51,7 +51,8 @@ layout, the same theme engine as `../corgidrp_gui` and `../corgisim_gui` (a copy
   `canvas_tools` and `readout_file` rules at its end.
 - The zoom (with rotation and flips) and the − + Fit 1:1 buttons are `ImageCanvas.tools` (`ZoomTools`, roles `canvas_tools`,
   `canvas_tool_text`, `canvas_tool`), a translucent pill in the canvas's top-right corner; not in the toolbar.
-- Colour maps live in `core/stretch._ANCHORS`; "roman" (black, navy #00276b, light blue #70cbff, white) is first and the default.
+- Colour maps live in `core/stretch._ANCHORS`; "roman2" is first and the default: designed in OKLab (lightness linear, purple
+  shadows, Roman light blue mid-tones) by `tools/make_roman_cmap.py`, stored as 65 anchors. "roman" is the plain RGB ramp.
 - Panes: `ViewerWindow.pane` is the current pane, `win.canvas` is a property for its canvas, `win.display` its
   DisplaySettings (`session.display` is kept pointing at it); other panes get copies, and `_propagate_display` applies
   the locked fields. A pane's layer and slice live on the pane (`Frame.plane_at/plane_of_at/limits_at`), never on

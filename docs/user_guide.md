@@ -28,8 +28,9 @@ controls) and a panel opens over the image, without moving anything else, with:
 **Scale** (stretch): linear, log, sqrt, squared, asinh, sinh, histeq (DS9's definitions).
 **Limits**: minmax, zscale, 99.5/99/98/95/90 % (symmetric cuts), user. The two boxes beside the
 colour bar always show the limits in use; type a value in either and press Enter to set your own
-(Limits switches to user). **Map**: roman (the default: black, Roman navy, Roman light
-blue, white), grey, inferno, viridis, magma, cividis, heat, cool, rainbow, bb, a, sls, ink (white to
+(Limits switches to user). **Map**: roman2 (the default: perceptually uniform, black
+through purple-tinged Roman navy and Roman light blue to white), roman (the plain navy-to-light-blue
+ramp), grey, inferno, viridis, magma, cividis, heat, cool, rainbow, bb, a, sls, ink (white to
 navy), coolwarm, theme; **Invert** flips it. Right-drag
 on the image changes contrast (up/down) and bias (left/right) like DS9; the panel's Reset button
 (or Color > Reset contrast and bias) undoes it. The Scale and Color menus offer the same choices.
