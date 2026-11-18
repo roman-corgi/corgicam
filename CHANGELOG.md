@@ -21,8 +21,8 @@ list with LRU cache; five themes; xpra remote recipe; 20 offscreen tests.
   float in the image's top-right corner (gone from the toolbar); Cuts and statistics is a third dock window (`T`)
   like Header and Files; the Files window got Open folder… (shows that folder only) and Add files… buttons.
 - "roman" colour map (black, Roman navy, Roman light blue, white) and it is the default.
-- Panes (View menu): up to nine tiled views, each with its own file, layer and slice; Extensions side by side (`E`),
-  Cube slices side by side (Shift+E), Files side by side (Files window); locks across panes for pan/zoom, scale and
+- Panes (View menu): up to nine tiled views, each with its own file, layer and slice; Add pane (Ctrl+N, then pick the
+  extension on the pane's bar), Extensions side by side, Cube slices side by side (Shift+E), Files side by side (Files window); locks across panes for pan/zoom, scale and
   limits, colour, cube slice, file stepping and cursor (per-pane display settings when a lock is off); the readout and
   magnifier follow the pane under the mouse, everything else the current pane (`ui/pane.py`).
 - The Layer drop-down moved from the toolbar to each pane's bar: every pane picks its own extension.

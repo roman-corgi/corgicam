@@ -76,11 +76,12 @@ cell shows "?" when the header lacks that keyword. Hover a cell for the keyword 
 
 ## Panes: several images side by side
 The View menu tiles the image area into up to nine **panes**, each showing a file at a layer and a
-slice of its own (DS9's tiled frames). **Add pane** (Ctrl+N) opens another view of the current file;
-then pick its layer in the toolbar, step its slice, or select another file in the Files window: the
+slice of its own (DS9's tiled frames). **Add pane** (Ctrl+N) opens another view of the
+current file; then pick its extension in the drop-down on the pane's bar, step its slice, or select
+another file in the Files window: the
 toolbar, readout, panner, colour bar, cuts and header follow the *current* pane, the one with the
 accent border (click a pane to make it current; Ctrl+Shift+W or its ✕ removes it). Three shortcuts
-set the panes up at once: **Extensions side by side** (`E`) shows SCI, ERR, DQ and the other image
+set the panes up at once: **Extensions side by side** shows SCI, ERR, DQ and the other image
 extensions of the current file; **Cube slices side by side** (Shift+E) shows up to nine slices of
 the current cube, from the current slice on; **Files side by side** shows the files selected in the
 Files window (its right-click menu has it too; all listed files when none is selected). Tile as a

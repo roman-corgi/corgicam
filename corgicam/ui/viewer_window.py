@@ -55,8 +55,8 @@ HELP_TEXT = """<h3>Mouse</h3>
 <tr><td><b>R</b></td><td>set the Δx, Δy reference at the cursor (Overlay menu: back to the star)</td></tr>
 <tr><td><b>C</b> / <b>D</b> / <b>I</b> / <b>S</b></td><td>crosshair / DQ overlay / invert colours / display controls over the image</td></tr>
 <tr><td><b>H</b> / <b>L</b> / <b>T</b></td><td>header / files / cuts window (drag one to an edge of the viewer to snap it in)</td></tr>
-<tr><td><b>E</b> / <b>Shift+E</b></td><td>show the file's extensions / a cube's slices side by side (View menu: panes and locks)</td></tr>
-<tr><td><b>Ctrl+N</b> / <b>Ctrl+Shift+W</b></td><td>add a pane (another view of the file: pick its layer, slice or file) / remove the current pane</td></tr>
+<tr><td><b>Ctrl+N</b> / <b>Ctrl+Shift+W</b></td><td>add a pane of the same file, then pick its extension in the pane's drop-down (or its slice, or another file) / remove the current pane</td></tr>
+<tr><td><b>Shift+E</b></td><td>a cube's slices side by side (View menu: more tilings and the locks)</td></tr>
 <tr><td><b>Esc</b></td><td>clear the statistics box</td></tr>
 <tr><td><b>Delete</b> (file list)</td><td>remove selected files from the list</td></tr>
 </table>
@@ -514,10 +514,10 @@ class ViewerWindow(ThemedWindow):
         grp.triggered.connect(lambda a: self._each_canvas(lambda c: c.set_mode("box" if a is self.a_mode_box else "pan")))
         # panes and locks (View menu)
         self.a_add_pane = self._act("Add pane", self.add_pane, "Ctrl+N",
-                                    tip="another view of the current file: pick its layer, slice or file afterwards")
+                                    tip="another pane of the current file: pick its extension in the pane's drop-down, or its slice, or another file")
         self.a_remove_pane = self._act("Remove pane", lambda: self.remove_pane(), "Ctrl+Shift+W")
         self.a_single_pane = self._act("Single pane", lambda: self.set_pane_count(1))
-        self.a_tile_ext = self._act("Extensions side by side", self.tile_extensions, "E",
+        self.a_tile_ext = self._act("Extensions side by side", self.tile_extensions,
                                     tip="one pane per image extension of the current file (SCI, ERR, DQ, …)")
         self.a_tile_slices = self._act("Cube slices side by side", self.tile_slices, "Shift+E",
                                        tip="one pane per slice of the current cube, up to 9")
