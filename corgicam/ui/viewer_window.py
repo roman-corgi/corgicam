@@ -3,7 +3,7 @@
 Layout (DS9's arrangement in the sibling GUIs' style)::
 
     [Panner] [Magnifier] [ Info: file name on the bar, readout strip ]
-    [ canvas                                 [10.8×  − + Fit 1:1] ]   (zoom readout and buttons float on the image)
+    [ pane | pane | … (tiled views, each file · layer · slice)  ]   (zoom readout and buttons float on each image)
     [ lo | colour bar  ▴ display  | hi                             ]   (the display popover opens above the tab, over the image)
     ▸ Instrument configuration       (folded by default)
 
@@ -27,6 +27,7 @@ from .canvas import ImageCanvas
 from .dq_dialog import DQOverlayDialog
 from .header_view import HeaderPanel
 from .instrument_panel import InstrumentPanel
+from .pane import PaneGrid, ViewPane
 from .panels import ColorBar, CutsPanel, FrameList, Magnifier, Panner, ReadoutStrip, StatsPanel
 from .widgets.collapsible import CollapsibleSection
 from .widgets.docks import DockSnapper, DockTitleBar
@@ -53,7 +54,9 @@ HELP_TEXT = """<h3>Mouse</h3>
 <tr><td><b>. / ,</b></td><td>next / previous slice of a cube (the toolbar's slice slider shows where you are)</td></tr>
 <tr><td><b>R</b></td><td>set the Δx, Δy reference at the cursor (Overlay menu: back to the star)</td></tr>
 <tr><td><b>C</b> / <b>D</b> / <b>I</b> / <b>S</b></td><td>crosshair / DQ overlay / invert colours / display controls over the image</td></tr>
-<tr><td><b>H</b> / <b>L</b></td><td>header window / files window (drag one to an edge of the viewer to snap it in)</td></tr>
+<tr><td><b>H</b> / <b>L</b> / <b>T</b></td><td>header / files / cuts window (drag one to an edge of the viewer to snap it in)</td></tr>
+<tr><td><b>E</b> / <b>Shift+E</b></td><td>show the file's extensions / a cube's slices side by side (View menu: panes and locks)</td></tr>
+<tr><td><b>Ctrl+N</b> / <b>Ctrl+Shift+W</b></td><td>add a pane (another view of the file: pick its layer, slice or file) / remove the current pane</td></tr>
 <tr><td><b>Esc</b></td><td>clear the statistics box</td></tr>
 <tr><td><b>Delete</b> (file list)</td><td>remove selected files from the list</td></tr>
 </table>
@@ -67,6 +70,9 @@ class ViewerWindow(ThemedWindow):
         self.setObjectName("ViewerWindow")
         self.session = session or Session()
         self._last_cursor: tuple[int, int] = (-1, -1)
+        self._cursor_pane: ViewPane | None = None
+        self._readout_pane: ViewPane | None = None
+        self._syncing_view = False
         self._blink = QtCore.QTimer(self)
         self._blink.setInterval(500)
         self._blink.timeout.connect(lambda: self.step_frame(+1))
@@ -94,9 +100,10 @@ class ViewerWindow(ThemedWindow):
         self.setCentralWidget(central)
 
         # --- top row: panner, magnifier, readout strip (DS9's info panel)
-        self.canvas = ImageCanvas()
+        self.grid = PaneGrid()
+        self.pane: ViewPane = self._new_pane(first=True)
         self.panner = Panner(self.canvas)
-        self.panner.recentre.connect(self.canvas.centre_on)
+        self.panner.recentre.connect(lambda x, y: self.canvas.centre_on(x, y))
         self.magnifier = Magnifier(self.canvas)
         self.readout = ReadoutStrip()
         top = QtWidgets.QHBoxLayout()
@@ -114,12 +121,7 @@ class ViewerWindow(ThemedWindow):
         outer.addLayout(top)
 
         # --- canvas and the colour bar with its limits
-        frame = QtWidgets.QFrame()
-        frame.setProperty("role", "canvas_frame")
-        fl = QtWidgets.QVBoxLayout(frame)
-        fl.setContentsMargins(1, 1, 1, 1)
-        fl.addWidget(self.canvas)
-        outer.addWidget(frame, 1)
+        outer.addWidget(self.grid, 1)
         bar = QtWidgets.QHBoxLayout()
         bar.setSpacing(6)
         self.lo_edit = QtWidgets.QLineEdit()
@@ -144,6 +146,7 @@ class ViewerWindow(ThemedWindow):
         self.frame_list.remove_requested.connect(self.remove_frames)
         self.frame_list.open_folder_requested.connect(self.open_folder_dialog)
         self.frame_list.add_files_requested.connect(self.open_dialog)
+        self.frame_list.tile_requested.connect(self.tile_frames)
         self.dq_dialog: DQOverlayDialog | None = None
         self.dock_files = self._dock("Files", self.frame_list, "dockFiles", QtCore.QSize(460, 520))
 
@@ -170,15 +173,160 @@ class ViewerWindow(ThemedWindow):
         self.sec_instrument = CollapsibleSection("Instrument configuration", inst_body, open_=False)
         outer.addWidget(self.sec_instrument)
 
-        self.canvas.cursor_moved.connect(self._on_cursor)
-        self.canvas.view_changed.connect(self._on_view_changed)
-        self.canvas.box_changed.connect(self._on_box)
-        self.canvas.contrast_changed.connect(self._on_contrast)
-        self.canvas.frame_step.connect(self.step_frame)
-        self.canvas.slice_step.connect(self.step_slice)
-        self.canvas.clicked.connect(self._on_click)
-
     TOP_W, TOP_H = 196, 150
+
+    # ------------------------------------------------------------------ panes
+    @property
+    def canvas(self) -> ImageCanvas:
+        """The current pane's canvas."""
+        return self.pane.canvas
+
+    @property
+    def panes(self) -> list[ViewPane]:
+        return self.grid.panes
+
+    @property
+    def display(self):
+        """The current pane's display settings (the controls edit these; locks copy them to the other panes)."""
+        return self.pane.display
+
+    def _each_canvas(self, fn) -> None:
+        for p in self.panes:
+            fn(p.canvas)
+
+    def _new_pane(self, first: bool = False) -> ViewPane:
+        pane = ViewPane()
+        if first:
+            pane.display = self.session.display
+        else:
+            src = self.pane
+            pane.display = src.display.copy()
+            c, sc = pane.canvas, src.canvas
+            c.set_mode(sc.mode)
+            c.set_overlays(show_crosshair=sc.show_crosshair, show_star=sc.show_star, show_regions=sc.show_regions, show_dq=sc.show_dq)
+            c.set_dq_layers(sc.dq_layers)
+            c.set_reference(sc.reference)
+        pane.canvas.set_display(pane.display)
+        c = pane.canvas
+        c.cursor_moved.connect(lambda x, y, p=pane: self._on_cursor(x, y, p))
+        c.view_changed.connect(lambda p=pane: self._on_view_changed(p))
+        c.box_changed.connect(lambda box, p=pane: self._on_box(box, p))
+        c.contrast_changed.connect(lambda ct, b, p=pane: self._on_contrast(ct, b, p))
+        c.frame_step.connect(lambda d, p=pane: (self.set_current_pane(p), self.step_frame(d)))
+        c.slice_step.connect(lambda d, p=pane: (self.set_current_pane(p), self.step_slice(d)))
+        c.clicked.connect(lambda x, y, p=pane: self._on_click(x, y, p))
+        pane.activated.connect(self.set_current_pane)
+        pane.close_requested.connect(self.remove_pane)
+        self.grid.add(pane)
+        return pane
+
+    def set_current_pane(self, pane: ViewPane) -> None:
+        if pane is self.pane or pane not in self.panes:
+            return
+        old, self.pane = self.pane, pane
+        self.session.display = pane.display
+        if old is not None:
+            old.set_current(False)
+        pane.set_current(len(self.panes) > 1)
+        for w in (self.panner, self.magnifier, self.colorbar):
+            w.set_canvas(pane.canvas)
+        self._sync_current_pane()
+
+    def add_pane(self) -> ViewPane:
+        """Another pane showing what the current one shows; change its layer, slice or file afterwards."""
+        if len(self.panes) >= PaneGrid.MAX_PANES:
+            return self.pane
+        src = self.pane
+        pane = self._new_pane()
+        if src.frame is not None:
+            self._show_in_pane(pane, src.frame, src.layer, src.slice, keep_view=False)
+        self.set_current_pane(pane)
+        self._update_pane_chrome()
+        return pane
+
+    def remove_pane(self, pane: ViewPane | None = None) -> None:
+        pane = pane or self.pane
+        if len(self.panes) <= 1 or pane not in self.panes:
+            return
+        was_current = pane is self.pane
+        self.grid.remove(pane)
+        pane.deleteLater()
+        if was_current:
+            self.pane = None            # type: ignore[assignment]
+            self.set_current_pane(self.panes[0])
+        self._update_pane_chrome()
+
+    def set_pane_count(self, n: int) -> None:
+        n = max(1, min(n, PaneGrid.MAX_PANES))
+        while len(self.panes) > n:
+            self.remove_pane(self.panes[-1] if self.panes[-1] is not self.pane else self.panes[-2])
+        while len(self.panes) < n:
+            self.add_pane()
+
+    def _update_pane_chrome(self) -> None:
+        multi = len(self.panes) > 1
+        for p in self.panes:
+            p.set_current(multi and p is self.pane)
+            p.set_closable(multi)
+        self.a_remove_pane.setEnabled(multi)
+        self.a_single_pane.setEnabled(multi)
+
+    def tile_extensions(self) -> None:
+        """One pane per image extension of the current file (SCI, ERR, DQ, …), same slice for cubes."""
+        fr = self.pane.frame
+        if fr is None or not fr.loaded:
+            return
+        layers = fr.file.layers[:PaneGrid.MAX_PANES]
+        slice_ = self.pane.slice
+        self.set_pane_count(len(layers))
+        for p, lay in zip(self.panes, layers):
+            self._show_in_pane(p, fr, lay.name, slice_ if lay.is_cube else 0, keep_view=True)
+        self.set_current_pane(self.panes[0])
+        self._sync_current_pane()
+        self.statusBar().showMessage(f"{len(layers)} extensions of {fr.name} side by side", 4000)
+
+    def tile_slices(self) -> None:
+        """One pane per slice of the current cube (up to 9), starting at the current slice."""
+        pane = self.pane
+        lay = pane.layer_obj()
+        if lay is None or not lay.is_cube:
+            self.statusBar().showMessage("the current layer is not a cube", 3000)
+            return
+        n = min(lay.n_slices, PaneGrid.MAX_PANES)
+        start = pane.slice if pane.slice + n <= lay.n_slices else max(0, lay.n_slices - n)
+        fr = pane.frame
+        self.set_pane_count(n)
+        for i, p in enumerate(self.panes):
+            self._show_in_pane(p, fr, lay.name, start + i, keep_view=True)
+        self.set_current_pane(self.panes[0])
+        self._sync_current_pane()
+        self.statusBar().showMessage(f"{n} slices of {lay.name} side by side", 4000)
+
+    def tile_frames(self, rows: list[int]) -> None:
+        """One pane per file (rows of the list, up to 9), each at the current pane's layer and slice."""
+        rows = [r for r in rows if 0 <= r < len(self.session.frames)][:PaneGrid.MAX_PANES]
+        if not rows:
+            return
+        layer, slice_ = self.pane.layer, self.pane.slice
+        self.set_pane_count(len(rows))
+        for p, r in zip(self.panes, rows):
+            fr = self.session.frames[r]
+            self.session.touch(fr)
+            self._show_in_pane(p, fr, layer, slice_, keep_view=True)
+        self.set_current_pane(self.panes[0])
+        self.session.index = rows[0]
+        self._sync_current_pane()
+        self.statusBar().showMessage(f"{len(rows)} files side by side", 4000)
+
+    def _refresh_panes(self) -> None:
+        """After files left the list: panes that showed them show the current file instead (or nothing)."""
+        for p in list(self.panes):
+            if p.frame is not None and p.frame not in self.session.frames:
+                fr = self.session.current()
+                if fr is not None:
+                    self.session.touch(fr)
+                self._show_in_pane(p, fr, keep_view=True)
+        self._sync_current_pane()
 
     def _info_section(self) -> QtWidgets.QWidget:
         """The Info section: its title bar carries the file name (long names get the whole width, elided in the middle)."""
@@ -322,9 +470,9 @@ class ViewerWindow(ThemedWindow):
         self.a_first = self._act("First file", lambda: self.show_frame(0), "Ctrl+Home")
         self.a_last = self._act("Last file", lambda: self.show_frame(len(self.session.frames) - 1), "Ctrl+End")
         self.a_blink = self._act("Blink", self._set_blink, "Ctrl+B", checkable=True)
-        self.a_zoom_in = self._act("Zoom in", self.canvas.zoom_in, K.StandardKey.ZoomIn)
-        self.a_zoom_out = self._act("Zoom out", self.canvas.zoom_out, K.StandardKey.ZoomOut)
-        self.a_fit = self._act("Zoom to fit", self.canvas.fit, "Ctrl+0")
+        self.a_zoom_in = self._act("Zoom in", lambda: self.canvas.zoom_in(), K.StandardKey.ZoomIn)
+        self.a_zoom_out = self._act("Zoom out", lambda: self.canvas.zoom_out(), K.StandardKey.ZoomOut)
+        self.a_fit = self._act("Zoom to fit", lambda: self.canvas.fit(), "Ctrl+0")
         self.a_one = self._act("Zoom 1:1", lambda: self.canvas.zoom_to(1.0), "Ctrl+1")
         self.a_rot_cw = self._act("Rotate 90° clockwise", lambda: self.canvas.rotate(-90), "Ctrl+R")
         self.a_rot_ccw = self._act("Rotate 90° counter-clockwise", lambda: self.canvas.rotate(90), "Ctrl+Shift+R")
@@ -332,10 +480,10 @@ class ViewerWindow(ThemedWindow):
         self.a_flip_y = self._act("Flip Y", lambda on: self.canvas.set_flip(y=on), checkable=True)
         self.a_orient_reset = self._act("Reset orientation", self._reset_orientation)
         self.a_centre_star = self._act("Centre on star", self.centre_on_star, "Ctrl+*")
-        self.a_crosshair = self._act("Crosshair", lambda on: self.canvas.set_overlays(show_crosshair=on), "C", checkable=True)
-        self.a_star = self._act("Star marker (STARLOCX/Y)", lambda on: self.canvas.set_overlays(show_star=on), checkable=True, checked=True)
-        self.a_regions = self._act("Detector regions (full frames)", lambda on: self.canvas.set_overlays(show_regions=on), checkable=True, checked=True)
-        self.a_dq = self._act("DQ mask overlay", lambda on: self.canvas.set_overlays(show_dq=on), "D", checkable=True)
+        self.a_crosshair = self._act("Crosshair", lambda on: self._each_canvas(lambda c: c.set_overlays(show_crosshair=on)), "C", checkable=True)
+        self.a_star = self._act("Star marker (STARLOCX/Y)", lambda on: self._each_canvas(lambda c: c.set_overlays(show_star=on)), checkable=True, checked=True)
+        self.a_regions = self._act("Detector regions (full frames)", lambda on: self._each_canvas(lambda c: c.set_overlays(show_regions=on)), checkable=True, checked=True)
+        self.a_dq = self._act("DQ mask overlay", lambda on: self._each_canvas(lambda c: c.set_overlays(show_dq=on)), "D", checkable=True)
         self.a_dq_style = self._act("DQ overlay colours…", self.show_dq_dialog,
                                     tip="which DQ flags are drawn, in which colour and how opaque")
         self.a_ref_here = self._act("Set Δ reference at cursor", self.set_reference_at_cursor, "R",
@@ -349,7 +497,34 @@ class ViewerWindow(ThemedWindow):
         grp.setExclusive(True)
         for a in (self.a_mode_pan, self.a_mode_box):
             grp.addAction(a)
-        grp.triggered.connect(lambda a: self.canvas.set_mode("box" if a is self.a_mode_box else "pan"))
+        grp.triggered.connect(lambda a: self._each_canvas(lambda c: c.set_mode("box" if a is self.a_mode_box else "pan")))
+        # panes and locks (View menu)
+        self.a_add_pane = self._act("Add pane", self.add_pane, "Ctrl+N",
+                                    tip="another view of the current file: pick its layer, slice or file afterwards")
+        self.a_remove_pane = self._act("Remove pane", lambda: self.remove_pane(), "Ctrl+Shift+W")
+        self.a_single_pane = self._act("Single pane", lambda: self.set_pane_count(1))
+        self.a_tile_ext = self._act("Extensions side by side", self.tile_extensions, "E",
+                                    tip="one pane per image extension of the current file (SCI, ERR, DQ, …)")
+        self.a_tile_slices = self._act("Cube slices side by side", self.tile_slices, "Shift+E",
+                                       tip="one pane per slice of the current cube, up to 9")
+        self.a_tile_files = self._act("Files side by side", lambda: self.tile_frames(self.frame_list.selected_rows() or self.frame_list.visible_rows()),
+                                      tip="one pane per file selected in the Files window (all listed files when none is selected), up to 9")
+        self.tile_group = QtGui.QActionGroup(self)
+        self.tile_group.setExclusive(True)
+        for mode, text in (("grid", "Tile as a grid"), ("row", "Tile in a row"), ("column", "Tile in a column")):
+            a = QtGui.QAction(text, self)
+            a.setCheckable(True)
+            a.setChecked(mode == self.grid.mode)
+            a.setData(mode)
+            self.tile_group.addAction(a)
+        self.tile_group.triggered.connect(lambda a: self.grid.set_mode(a.data()))
+        self.a_lock_view = self._act("Pan and zoom", None, checkable=True, checked=True, tip="panes of the same image size keep the same view")
+        self.a_lock_scale = self._act("Scale and limits", self._on_lock_changed, checkable=True, checked=True, tip="stretch and limit mode are the same in every pane")
+        self.a_lock_color = self._act("Colour map, invert, contrast and bias", self._on_lock_changed, checkable=True, checked=True)
+        self.a_lock_slice = self._act("Cube slice", None, checkable=True, checked=False, tip="stepping the slice steps every cube pane")
+        self.a_lock_step = self._act("File stepping", None, checkable=True, checked=False, tip="space / backspace step the file in every pane")
+        self.a_lock_cursor = self._act("Cursor", None, checkable=True, checked=True, tip="a dashed crosshair marks the cursor pixel in the other panes")
+        self.a_lock_cursor.toggled.connect(lambda on: on or self._each_canvas(lambda c: c.set_mirror(None)))
         self.a_invert = self._act("Invert colour map", self._set_invert, "I", checkable=True)
         self.invert_check.toggled.connect(self.a_invert.setChecked)
         self.a_invert.toggled.connect(self.invert_check.setChecked)
@@ -399,6 +574,18 @@ class ViewerWindow(ThemedWindow):
         fr = self.add_menu("F&rame")
         for a in (self.a_next, self.a_prev, self.a_first, self.a_last, self.a_blink):
             fr.addAction(a)
+        v = self.add_menu("&View")
+        for a in (self.a_add_pane, self.a_remove_pane, self.a_single_pane):
+            v.addAction(a)
+        v.addSeparator()
+        for a in (self.a_tile_ext, self.a_tile_slices, self.a_tile_files):
+            v.addAction(a)
+        v.addSeparator()
+        for a in self.tile_group.actions():
+            v.addAction(a)
+        lock = v.addMenu("Lock across panes")
+        for a in (self.a_lock_view, self.a_lock_scale, self.a_lock_color, self.a_lock_slice, self.a_lock_step, self.a_lock_cursor):
+            lock.addAction(a)
         z = self.add_menu("&Zoom")
         for a in (self.a_zoom_in, self.a_zoom_out, self.a_fit, self.a_one):
             z.addAction(a)
@@ -532,15 +719,19 @@ class ViewerWindow(ThemedWindow):
                 self.restoreState(state)      # dock positions, floating or snapped in
             raw = s.value("viewer/dq_layers")
             if raw:
-                self.canvas.set_dq_layers(dqstyle.from_list(json.loads(str(raw))))
+                self._each_canvas(lambda c: c.set_dq_layers(dqstyle.from_list(json.loads(str(raw)))))
             for key, act in (("viewer/instrument_open", self.a_instrument),
                              ("viewer/panner_shown", self.a_panner), ("viewer/magnifier_shown", self.a_magnifier),
-                             ("viewer/display_open", self.a_display)):
+                             ("viewer/display_open", self.a_display), *self._lock_settings()):
                 v = s.value(key)
                 if v is not None:
                     act.setChecked(str(v).lower() in ("true", "1"))
         except Exception:  # noqa: BLE001
             pass
+
+    def _lock_settings(self):
+        return (("viewer/lock_view", self.a_lock_view), ("viewer/lock_scale", self.a_lock_scale), ("viewer/lock_color", self.a_lock_color),
+                ("viewer/lock_slice", self.a_lock_slice), ("viewer/lock_step", self.a_lock_step), ("viewer/lock_cursor", self.a_lock_cursor))
 
     def closeEvent(self, event):
         s = self._settings()
@@ -548,7 +739,7 @@ class ViewerWindow(ThemedWindow):
         s.setValue("viewer/state", self.saveState())
         for key, act in (("viewer/instrument_open", self.a_instrument),
                          ("viewer/panner_shown", self.a_panner), ("viewer/magnifier_shown", self.a_magnifier),
-                         ("viewer/display_open", self.a_display)):
+                         ("viewer/display_open", self.a_display), *self._lock_settings()):
             s.setValue(key, act.isChecked())
         for d in (self.dock_header, self.dock_files, self.dock_cuts):
             d.close()
@@ -629,6 +820,7 @@ class ViewerWindow(ThemedWindow):
         if not added:
             self.show_frame(-1)
             self.statusBar().showMessage(f"no FITS files in {folder}", 5000)
+        self._refresh_panes()
         return added
 
     def remove_frames(self, rows: list[int]) -> None:
@@ -636,6 +828,7 @@ class ViewerWindow(ThemedWindow):
             self.session.remove(r)
         self.frame_list.set_frames(self.session.frames, self.session.index)
         self.show_frame(self.session.index)
+        self._refresh_panes()
 
     def close_all(self) -> None:
         self.session.clear()
@@ -664,12 +857,19 @@ class ViewerWindow(ThemedWindow):
     def step_frame(self, delta: int) -> None:
         if not self.session.frames:
             return
+        panes = self.panes if self.a_lock_step.isChecked() else [self.pane]
+        for p in panes:
+            if p is self.pane:
+                continue
+            i = self.session.frames.index(p.frame) if p.frame in self.session.frames else self.session.index
+            self.show_frame(self._stepped(i, delta), pane=p)
+        self.show_frame(self._stepped(self.session.index, delta))
+
+    def _stepped(self, index: int, delta: int) -> int:
         rows = self.frame_list.visible_rows()
-        if rows and self.session.index in rows and len(rows) < len(self.session.frames):
-            i = rows[(rows.index(self.session.index) + delta) % len(rows)]
-        else:
-            i = (self.session.index + delta) % len(self.session.frames)
-        self.show_frame(i)
+        if rows and index in rows and len(rows) < len(self.session.frames):
+            return rows[(rows.index(index) + delta) % len(rows)]
+        return (index + delta) % len(self.session.frames)
 
     def _set_blink(self, on: bool) -> None:
         if on and len(self.session.frames) > 1:
@@ -678,119 +878,136 @@ class ViewerWindow(ThemedWindow):
             self._blink.stop()
             self.a_blink.setChecked(False)
 
-    def show_frame(self, index: int) -> None:
+    def show_frame(self, index: int, pane: ViewPane | None = None) -> None:
+        """Show file ``index`` in ``pane`` (the current pane by default; the current pane's file is the session's)."""
+        pane = pane or self.pane
         if index < 0 or not self.session.frames:
-            self.canvas.set_plane(None, 0, 1)
-            self.readout.show_frame(None, "", "")
+            for p in self.panes:
+                p.present(None)
+            self.session.index = -1
+            self._sync_current_pane()
+            return
+        if pane is self.pane:
+            fr = self.session.set_index(index)
+        else:
+            fr = self.session.frames[max(0, min(index, len(self.session.frames) - 1))]
+            self.session.touch(fr)
+        self._show_in_pane(pane, fr, keep_view=self.a_lock.isChecked())
+        if pane is self.pane:
+            self._sync_current_pane()
+
+    def _show_in_pane(self, pane: ViewPane, fr, layer: str | None = None, slice_: int | None = None, keep_view: bool = True) -> bool:
+        """Put ``fr`` at ``layer``/``slice_`` into ``pane`` and keep the other panes in step with the locks."""
+        self._syncing_view = pane is not self.pane      # a pane joining must not drag the others to its fit
+        try:
+            ok = pane.present(fr, layer, slice_, pane.display, keep_view=keep_view)
+        finally:
+            self._syncing_view = False
+        if not ok:
+            if fr is not None:
+                self.statusBar().showMessage(f"{fr.name}: {fr.error or 'no image'}", 8000)
+            return False
+        if pane is not self.pane and self.a_lock_view.isChecked():
+            self._follow_view(self.pane, pane)
+        if pane is self.pane and self._last_cursor[0] >= 0 and self._cursor_pane is pane:
+            self._on_cursor(*self._last_cursor, pane)
+        return True
+
+    def _sync_current_pane(self) -> None:
+        """The toolbar, readout, header, instrument, cuts and statistics follow the current pane."""
+        pane = self.pane
+        fr, plane = pane.frame, pane.canvas.plane
+        self.frame_list.set_current(self.session.index)
+        self._fill_layer_combo(pane)
+        self._readout_pane = pane
+        if fr is None or plane is None:
+            self.readout.show_frame(fr, ("unreadable: " + (fr.error or "")) if fr is not None else "", "")
             self.readout.show_cursor(None, -1, -1, None, None, None, None, None)
             self.header_panel.show_file(None)
             self.instrument.set_header(None, None)
             self.cuts.set_plane(None, None, (0, 1))
             self.stats_panel.show_stats(None, None)
-            self._fill_layer_combo(None)
             self.setWindowTitle("corgicam")
             self.colorbar.update()
+            self.panner.update()
             return
-        fr = self.session.set_index(index)
-        self.frame_list.set_current(self.session.index)
-        if fr is None or not fr.loaded:
-            self.canvas.set_plane(None, 0, 1)
-            self.statusBar().showMessage(f"{fr.name if fr else ''}: {fr.error if fr else 'no frame'}", 8000)
-            self.readout.show_frame(fr, "unreadable: " + (fr.error or "") if fr else "", "")
-            self.header_panel.show_file(None)
-            self.instrument.set_header(None, None)
-            self._fill_layer_combo(None)
-            return
-        self._fill_layer_combo(fr)
-        self._show_plane(keep_view=self.a_lock.isChecked())
+        lo, hi = pane.limits(pane.display)
+        star = pane.star()
+        self.readout.show_frame(fr, cgi.title_line(fr.header, plane.shape), pane.layer_text())
+        self.readout.show_zoom(pane.canvas.zoom_text())
         self.header_panel.show_file(fr.file)
+        self.instrument.set_header(fr.header, plane.shape)
+        self.cuts.set_plane(plane, star, (lo, hi))
+        self.stats_panel.show_stats(plane, pane.canvas.box())
+        self._update_dq_counts()
+        self.sync_display_controls()
+        self._show_limit_values(lo, hi)
+        self.colorbar.update()
+        self.panner.update()
         self.setWindowTitle(f"corgicam - {fr.name}")
-        hdr = fr.header
-        self.statusBar().showMessage(f"{fr.name}   {cgi.title_line(hdr, fr.plane().shape)}   {self.session.index + 1}/{len(self.session.frames)}   {self.session.n_loaded} loaded")
+        self.statusBar().showMessage(f"{fr.name}   {cgi.title_line(fr.header, plane.shape)}   {self.session.index + 1}/{len(self.session.frames)}   {self.session.n_loaded} loaded")
 
-    def _fill_layer_combo(self, fr) -> None:
+    def _fill_layer_combo(self, pane: ViewPane | None) -> None:
         self.layer_combo.blockSignals(True)
         self.layer_combo.clear()
+        fr = pane.frame if pane is not None else None
         if fr is not None and fr.loaded:
             for lay in fr.file.layers:
                 self.layer_combo.addItem(lay.name)
-            cur = fr.layer
-            if cur is not None:
-                self.layer_combo.setCurrentText(cur.name)
+            self.layer_combo.setCurrentText(pane.layer)
         self.layer_combo.blockSignals(False)
-        self._sync_slice_controls(fr)
+        self._sync_slice_controls(pane)
 
-    def _sync_slice_controls(self, fr) -> None:
-        lay = fr.layer if (fr is not None and fr.loaded) else None
+    def _sync_slice_controls(self, pane: ViewPane | None) -> None:
+        lay = pane.layer_obj() if pane is not None else None
         cube = lay is not None and lay.is_cube
         for a in self._slice_actions:
             a.setVisible(cube)
         if cube:
             self.slice_slider.blockSignals(True)
             self.slice_slider.setRange(0, lay.n_slices - 1)
-            self.slice_slider.setValue(fr.slice)
+            self.slice_slider.setValue(pane.slice)
             self.slice_slider.blockSignals(False)
             self.slice_axis_label.setText(lay.slice_axis or "slice")
-            self.slice_label.setText(f"{lay.slice_label(fr.slice)} · {fr.slice + 1}/{lay.n_slices}")
-            self.slice_label.setToolTip(f"{lay.slice_axis}: slice {fr.slice + 1} of {lay.n_slices}")
+            self.slice_label.setText(f"{lay.slice_label(pane.slice)} · {pane.slice + 1}/{lay.n_slices}")
+            self.slice_label.setToolTip(f"{lay.slice_axis}: slice {pane.slice + 1} of {lay.n_slices}")
 
     def _on_layer_combo(self, name: str) -> None:
         if name:
             self.set_layer(name)
 
     def set_layer(self, kind_or_name: str) -> None:
-        fr = self.session.current()
-        if fr is None or not fr.loaded:
+        """The current pane's image extension."""
+        pane = self.pane
+        if pane.frame is None or not pane.frame.loaded:
             return
-        fr.set_layer(kind_or_name)
-        self.layer_combo.blockSignals(True)
-        self.layer_combo.setCurrentText(fr.layer.name)
-        self.layer_combo.blockSignals(False)
-        self._sync_slice_controls(fr)
-        self._show_plane(keep_view=True)
+        self._show_in_pane(pane, pane.frame, kind_or_name, None, keep_view=True)
+        self._sync_current_pane()
 
     def set_slice(self, index: int) -> None:
-        fr = self.session.current()
-        if fr is None or not fr.loaded or fr.layer is None:
+        """The current pane's cube slice (every cube pane when the slice lock is on)."""
+        pane = self.pane
+        lay = pane.layer_obj()
+        if lay is None:
             return
-        fr.slice = max(0, min(index, fr.layer.n_slices - 1))
-        self._sync_slice_controls(fr)
-        self._show_plane(keep_view=True)
+        index = max(0, min(index, lay.n_slices - 1))
+        self._show_in_pane(pane, pane.frame, None, index, keep_view=True)
+        if self.a_lock_slice.isChecked():
+            for p in self.panes:
+                other = p.layer_obj()
+                if p is not pane and other is not None and other.is_cube:
+                    self._show_in_pane(p, p.frame, None, min(index, other.n_slices - 1), keep_view=True)
+        self._sync_current_pane()
 
     def step_slice(self, delta: int) -> None:
-        fr = self.session.current()
-        if fr is None or not fr.loaded or fr.layer is None or not fr.layer.is_cube:
+        lay = self.pane.layer_obj()
+        if lay is None or not lay.is_cube:
             return
-        self.set_slice((fr.slice + delta) % fr.layer.n_slices)
-
-    def _show_plane(self, keep_view: bool) -> None:
-        fr = self.session.current()
-        if fr is None or not fr.loaded:
-            return
-        plane = fr.plane()
-        lo, hi = fr.limits(self.session.display)
-        dq = fr.plane_of("dq") if fr.layer_kind != "dq" and fr.layer.kind != "dq" else None
-        self.canvas.set_display(self.session.display)
-        self.canvas.set_plane(plane, lo, hi, dq, keep_view=keep_view)
-        star = cgi.star_location(fr.header, plane.shape)
-        self.canvas.set_star((star.x, star.y) if star else None)
-        self.canvas.set_overlays(regions=cgi.detector_regions(plane.shape))
-        lay = fr.layer
-        layer_text = lay.name + (f" · {lay.slice_label(fr.slice)}  ({fr.slice + 1}/{lay.n_slices})" if lay.is_cube else "")
-        self.readout.show_frame(fr, cgi.title_line(fr.header, plane.shape), layer_text)
-        self.instrument.set_header(fr.header, plane.shape)
-        self.cuts.set_plane(plane, star, (lo, hi))
-        self.stats_panel.show_stats(plane, self.canvas.box())
-        self._update_dq_counts()
-        self._show_limit_values(lo, hi)
-        self.colorbar.update()
-        self.panner.update()
-        if self._last_cursor[0] >= 0:
-            self._on_cursor(*self._last_cursor)
+        self.set_slice((self.pane.slice + delta) % lay.n_slices)
 
     # ------------------------------------------------------------------ display settings
     def sync_display_controls(self) -> None:
-        d = self.session.display
+        d = self.display
         for combo, value in ((self.stretch_combo, d.stretch), (self.limits_combo, d.limit_mode), (self.cmap_combo, d.cmap)):
             combo.blockSignals(True)
             combo.setCurrentText(value)
@@ -813,31 +1030,51 @@ class ViewerWindow(ThemedWindow):
         if not self.hi_edit.hasFocus():
             self.hi_edit.setText(f"{hi:.6g}")
 
+    def _propagate_display(self) -> None:
+        """Copy the locked parts of the current pane's display settings to the other panes."""
+        src = self.display
+        for p in self.panes:
+            if p is self.pane:
+                continue
+            d = p.display
+            if self.a_lock_scale.isChecked():
+                d.stretch, d.limit_mode, d.user_lo, d.user_hi = src.stretch, src.limit_mode, src.user_lo, src.user_hi
+            if self.a_lock_color.isChecked():
+                d.cmap, d.invert, d.contrast, d.bias = src.cmap, src.invert, src.contrast, src.bias
+
+    def _on_lock_changed(self, on: bool) -> None:
+        if on:
+            self._apply_display()
+
     def _apply_display(self) -> None:
-        fr = self.session.current()
+        self._propagate_display()
         self.sync_display_controls()
-        if fr is None or not fr.loaded:
+        for p in self.panes:
+            if p.canvas.plane is not None:
+                lo, hi = p.limits(p.display)
+                p.canvas.set_display(p.display)
+                p.canvas.set_limits(lo, hi)
+        pane = self.pane
+        if pane.canvas.plane is None:
             self.colorbar.update()
             return
-        lo, hi = fr.limits(self.session.display)
-        self.canvas.set_display(self.session.display)
-        self.canvas.set_limits(lo, hi)
+        lo, hi = pane.limits(pane.display)
         self._show_limit_values(lo, hi)
-        self.cuts.set_plane(fr.plane(), self.session.star(), (lo, hi))
+        self.cuts.set_plane(pane.canvas.plane, pane.star(), (lo, hi))
         self.colorbar.update()
         self.panner.update()
 
     def set_stretch(self, name: str) -> None:
-        if name in st.STRETCHES and name != self.session.display.stretch:
-            self.session.display.stretch = name
+        if name in st.STRETCHES and name != self.display.stretch:
+            self.display.stretch = name
             self._apply_display()
 
     def set_limit_mode(self, name: str) -> None:
         if name not in st.LIMIT_MODES:
             return
-        d = self.session.display
+        d = self.display
         if name == "user" and d.user_lo is None:
-            lo, hi = self.session.limits()
+            lo, hi = self.pane.limits(d)
             d.user_lo, d.user_hi = lo, hi
         if name != d.limit_mode:
             d.limit_mode = name
@@ -852,27 +1089,31 @@ class ViewerWindow(ThemedWindow):
             return
         if hi <= lo:
             return
-        d = self.session.display
+        d = self.display
         if d.limit_mode == "user" and (lo, hi) == (d.user_lo, d.user_hi):
             return
-        self.session.set_user_limits(lo, hi)
+        d.user_lo, d.user_hi, d.limit_mode = lo, hi, "user"
         self._apply_display()
 
     def set_cmap(self, name: str) -> None:
-        if name != self.session.display.cmap:
-            self.session.display.cmap = name
+        if name != self.display.cmap:
+            self.display.cmap = name
             self._apply_display()
 
     def _set_invert(self, on: bool) -> None:
-        if on != self.session.display.invert:
-            self.session.display.invert = on
+        if on != self.display.invert:
+            self.display.invert = on
             self._apply_display()
 
     def _reset_contrast(self) -> None:
-        self.session.display.contrast, self.session.display.bias = 1.0, 0.5
+        self.display.contrast, self.display.bias = 1.0, 0.5
         self._apply_display()
 
-    def _on_contrast(self, contrast: float, bias: float) -> None:
+    def _on_contrast(self, contrast: float, bias: float, pane: ViewPane | None = None) -> None:
+        if pane is not None and pane is not self.pane:
+            self.set_current_pane(pane)
+        self._propagate_display()
+        self._each_canvas(lambda c: c.set_display(c.display))
         self.colorbar.update()
         self.panner.update()
         self.statusBar().showMessage(f"contrast {contrast:.2f}  bias {bias:.2f}", 2000)
@@ -888,13 +1129,13 @@ class ViewerWindow(ThemedWindow):
     def set_reference(self, ref: tuple[float, float] | None) -> None:
         """Δx, Δy reference: a point, or None for the star (image centre without one)."""
         self.readout.set_reference(ref)
-        self.canvas.set_reference(ref)
+        self._each_canvas(lambda c: c.set_reference(ref))
         self._on_cursor(*self._last_cursor)
         self.statusBar().showMessage(f"Δ reference at ({ref[0]:.1f}, {ref[1]:.1f})" if ref else "Δ reference: star (or image centre)", 3000)
 
     def set_reference_at_cursor(self) -> None:
         x, y = self._last_cursor
-        if x >= 0 and self.canvas.plane is not None:
+        if x >= 0 and self._cursor_pane is not None and self._cursor_pane.canvas.plane is not None:
             self.set_reference((float(x), float(y)))
 
     def _reset_orientation(self) -> None:
@@ -905,34 +1146,69 @@ class ViewerWindow(ThemedWindow):
         self.canvas.reset_orientation()
 
     def centre_on_star(self) -> None:
-        star = self.session.star()
+        star = self.pane.star()
         if star is not None:
             self.canvas.centre_on(star.x, star.y)
         else:
             self.statusBar().showMessage("no STARLOCX/Y in this header", 3000)
 
-    def _on_view_changed(self) -> None:
-        self.readout.show_zoom(self.canvas.zoom_text())     # the canvas draws it in its corner; the field is the API
+    def _follow_view(self, src: ViewPane, dst: ViewPane) -> None:
+        if src.canvas.plane is not None and dst.canvas.plane is not None and src.canvas.plane.shape == dst.canvas.plane.shape:
+            dst.canvas.adopt_view(src.canvas.view)
 
-    def _on_cursor(self, x: int, y: int) -> None:
-        self._last_cursor = (x, y)
-        fr = self.session.current()
-        plane = self.canvas.plane
+    def _on_view_changed(self, pane: ViewPane | None = None) -> None:
+        pane = pane or self.pane
+        if pane is self.pane:
+            self.readout.show_zoom(pane.canvas.zoom_text())     # the canvas draws it in its corner; the field is the API
+        if self.a_lock_view.isChecked() and not self._syncing_view:
+            self._syncing_view = True
+            try:
+                for p in self.panes:
+                    if p is not pane:
+                        self._follow_view(pane, p)
+            finally:
+                self._syncing_view = False
+            if pane is not self.pane:
+                self.panner.update()
+
+    def _on_cursor(self, x: int, y: int, pane: ViewPane | None = None) -> None:
+        """The readout and magnifier follow the pane under the mouse; cuts follow the current pane."""
+        pane = pane or self.pane
+        self._last_cursor, self._cursor_pane = (x, y), pane
+        if x < 0 and pane is not self.pane:
+            pane = self.pane                      # the mouse left a side pane: back to the current one
+        fr, plane = pane.frame, pane.canvas.plane
         if fr is None or plane is None:
             return
         if x >= 0 and (y >= plane.shape[0] or x >= plane.shape[1]):
             x, y = -1, -1
-        err = fr.plane_of("err") if fr.layer_kind not in ("err", "dq") else None
-        dq = fr.plane_of("dq") if fr.layer_kind != "dq" else None
-        self.readout.show_cursor(fr, x, y, plane, err, dq, cgi.star_location(fr.header, plane.shape), fr.header)
+        if pane is not self._readout_pane:
+            self._readout_pane = pane
+            self.readout.show_frame(fr, cgi.title_line(fr.header, plane.shape), pane.layer_text())
+        lay = pane.layer_obj()
+        kind = lay.kind if lay is not None else "sci"
+        err = pane.plane_of("err") if kind not in ("err", "dq") else None
+        dq = pane.plane_of("dq") if kind != "dq" else None
+        self.readout.show_cursor(fr, x, y, plane, err, dq, pane.star(), fr.header)
+        self.magnifier.set_canvas(pane.canvas)
         self.magnifier.set_pixel(x, y)
-        self.cuts.set_cursor(x, y)
+        if pane is self.pane:
+            self.cuts.set_cursor(x, y)
+        if self.a_lock_cursor.isChecked():
+            for p in self.panes:
+                if x < 0:
+                    p.canvas.set_mirror(None)
+                elif p is not pane:
+                    same = p.canvas.plane is not None and p.canvas.plane.shape == plane.shape
+                    p.canvas.set_mirror((x, y) if same else None)
 
-    def _on_click(self, x: float, y: float) -> None:
-        if self.cuts.freeze.isChecked():
+    def _on_click(self, x: float, y: float, pane: ViewPane | None = None) -> None:
+        if self.cuts.freeze.isChecked() and (pane is None or pane is self.pane):
             self.cuts.set_cursor(int(round(x)), int(round(y)), force=True)
 
-    def _on_box(self, box) -> None:
+    def _on_box(self, box, pane: ViewPane | None = None) -> None:
+        if pane is not None and pane is not self.pane:
+            return
         self.stats_panel.show_stats(self.canvas.plane, box)
         if box is not None and not self.dock_cuts.isVisible():
             self.a_cuts.setChecked(True)
@@ -952,7 +1228,7 @@ class ViewerWindow(ThemedWindow):
         self._update_dq_counts()        # counts only while the window is visible
 
     def _on_dq_layers(self, layers) -> None:
-        self.canvas.set_dq_layers(layers)
+        self._each_canvas(lambda c: c.set_dq_layers(layers))
         self._settings().setValue("viewer/dq_layers", json.dumps(dqstyle.to_list(layers)))
 
     def _update_dq_counts(self) -> None:
@@ -972,7 +1248,9 @@ class ViewerWindow(ThemedWindow):
         gap = theme.density.gap
         self.centralWidget().layout().setContentsMargins(gap, gap, gap, gap)
         self.centralWidget().layout().setSpacing(gap)
-        self.canvas.set_display(self.session.display)
+        self._each_canvas(lambda c: c.set_display(c.display))
+        for p in self.panes:
+            p.set_current(len(self.panes) > 1 and p is self.pane)
         self.colorbar.update()
         self.panner.update()
         self.magnifier.update()

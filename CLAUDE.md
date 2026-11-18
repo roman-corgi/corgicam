@@ -32,6 +32,7 @@ layout, the same theme engine as `../corgidrp_gui` and `../corgisim_gui` (a copy
     corgicam/ui/panels.py       ReadoutStrip (DS9 info strip above the image), Panner, Magnifier, ColorBar, CutsPanel/ProfilePlot, StatsPanel, FrameList
     corgicam/ui/header_view.py  HeaderTable, HeaderPanel (HDU drop-down, filter, copy; tables built lazily)
     corgicam/ui/dq_dialog.py    DQOverlayDialog: non-modal per-bit show/colour/opacity rows (Overlay > DQ overlay colours…)
+    corgicam/ui/pane.py         ViewPane (caption bar + ImageCanvas; frame/layer/slice/display of its own) and PaneGrid (grid/row/column tiling)
     corgicam/ui/instrument_panel.py  OpticalTrainStrip + InstrumentPanel (corgisim_gui's Setup View strip, from the header); ui/glyphs.py paints the elements
     corgicam/ui/widgets/collapsible.py  CollapsibleSection (bottom sections that fold to their bar)
     corgicam/ui/widgets/popover.py  Popover + PopoverTab: a panel floating over the image above an anchor (the display controls)
@@ -51,6 +52,10 @@ layout, the same theme engine as `../corgidrp_gui` and `../corgisim_gui` (a copy
 - The zoom (with rotation and flips) and the − + Fit 1:1 buttons are `ImageCanvas.tools` (`ZoomTools`, roles `canvas_tools`,
   `canvas_tool_text`, `canvas_tool`), a translucent pill in the canvas's top-right corner; not in the toolbar.
 - Colour maps live in `core/stretch._ANCHORS`; "roman" (black, navy #00276b, light blue #70cbff, white) is first and the default.
+- Panes: `ViewerWindow.pane` is the current pane, `win.canvas` is a property for its canvas, `win.display` its
+  DisplaySettings (`session.display` is kept pointing at it); other panes get copies, and `_propagate_display` applies
+  the locked fields. A pane's layer and slice live on the pane (`Frame.plane_at/plane_of_at/limits_at`), never on
+  the Frame, so one file can be shown twice. Per-pane canvas signals are connected in `_new_pane` with the pane bound.
 - The DQ overlay is per bit (`core/dqstyle.compose` -> `render.rgba_to_qimage`, cached in `ImageCanvas._dq_image`); the layer list
   is saved as JSON under `viewer/dq_layers`.
 - Panels that are folded must stay cheap: `HeaderPanel` and `InstrumentPanel` store the file and refresh on `showEvent`.

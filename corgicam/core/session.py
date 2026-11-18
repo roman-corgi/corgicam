@@ -128,35 +128,48 @@ class Frame:
             self.slice = max(0, min(self.slice, lay.n_slices - 1))
 
     def plane(self) -> np.ndarray | None:
-        lay = self.layer
-        return None if lay is None else lay.plane(self.slice)
+        return self.plane_at(self.layer_kind, self.slice)
 
     def plane_of(self, kind: str) -> np.ndarray | None:
         """The matching plane of another layer (ERR or DQ for the current SCI slice)."""
+        return self.plane_of_at(kind, self.layer_kind, self.slice)
+
+    # explicit layer/slice forms: a pane keeps its own layer and slice, so two panes can show one file differently
+    def layer_named(self, kind_or_name: str | None) -> fitsio.Layer | None:
         if self.file is None:
             return None
-        lay = self.file.layer(kind)
+        return (self.file.layer(kind_or_name) if kind_or_name else None) or self.file.sci
+
+    def plane_at(self, layer: str | None, slice_: int) -> np.ndarray | None:
+        lay = self.layer_named(layer)
+        return None if lay is None else lay.plane(slice_)
+
+    def plane_of_at(self, kind: str, layer: str | None, slice_: int) -> np.ndarray | None:
+        """The ERR/DQ plane matching ``layer``/``slice_`` (same shape), or None."""
+        if self.file is None:
+            return None
+        other = self.file.layer(kind)
+        lay = self.layer_named(layer)
+        if other is None or lay is None:
+            return None
+        p = other.plane(slice_ if other.n_slices > 1 else 0)
+        return p if p.shape == lay.plane(slice_).shape else None
+
+    def limits_at(self, layer: str | None, slice_: int, display: DisplaySettings) -> tuple[float, float]:
+        lay = self.layer_named(layer)
         if lay is None:
-            return None
-        idx = self.slice if lay.n_slices > 1 else 0
-        p = lay.plane(idx)
-        cur = self.plane()
-        if cur is not None and p.shape != cur.shape:
-            return None
-        return p
+            return (0.0, 1.0)
+        key = (lay.name, slice_, display.limit_mode, display.user_lo, display.user_hi)
+        if key not in self._limits:
+            self._limits[key] = stretch.limits(lay.plane(slice_), display.limit_mode, (display.user_lo, display.user_hi))
+        return self._limits[key]
 
     @property
     def header(self):
         return self.file.header if self.file is not None else fits.Header()
 
     def limits(self, display: DisplaySettings) -> tuple[float, float]:
-        key = (self.layer_kind, self.slice, display.limit_mode, display.user_lo, display.user_hi)
-        if key not in self._limits:
-            plane = self.plane()
-            if plane is None:
-                return (0.0, 1.0)
-            self._limits[key] = stretch.limits(plane, display.limit_mode, (display.user_lo, display.user_hi))
-        return self._limits[key]
+        return self.limits_at(self.layer_kind, self.slice, display)
 
     def wcs(self):
         """An astropy celestial WCS for the current plane, or None."""
@@ -259,6 +272,11 @@ class Session:
         self._touch(fr)
         fr.load()
         return fr
+
+    def touch(self, fr: Frame) -> bool:
+        """Load ``fr`` (keeping it in the LRU) without making it the current frame; True when readable."""
+        self._touch(fr)
+        return fr.load()
 
     def step(self, delta: int, wrap: bool = True) -> Frame | None:
         if not self.frames:

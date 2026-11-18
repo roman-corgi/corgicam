@@ -153,6 +153,11 @@ class ViewTransform:
         xs, ys = [p[0] for p in pts], [p[1] for p in pts]
         return (min(xs), min(ys), max(xs), max(ys))
 
+    def adopt(self, other: "ViewTransform") -> None:
+        """Take another view's zoom, centre and orientation, keeping this viewport (panes locked together)."""
+        self.zoom, self.cx, self.cy = other.zoom, other.cx, other.cy
+        self.rotation, self.flip_x, self.flip_y = other.rotation, other.flip_x, other.flip_y
+
     def copy(self) -> "ViewTransform":
         return ViewTransform(**{k: getattr(self, k) for k in ("zoom", "cx", "cy", "rotation", "flip_x", "flip_y", "width", "height", "image_shape")})
 

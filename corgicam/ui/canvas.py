@@ -92,6 +92,7 @@ class ImageCanvas(QtWidgets.QWidget):
         self.dq_layers: list[dqstyle.DQLayer] = dqstyle.default_layers()   # colour/opacity/visibility per flag bit
         self.star: tuple[float, float] | None = None
         self.reference: tuple[float, float] | None = None   # Δ reference when not the star
+        self.mirror: tuple[int, int] | None = None           # the cursor of another pane, drawn dashed
         self.regions: dict[str, tuple[int, int, int, int]] = {}
         self._zoom_key: tuple | None = None       # (zoom, rotation, flips) behind the cached zoom text
         self._zoom_text = ""
@@ -162,6 +163,21 @@ class ImageCanvas(QtWidgets.QWidget):
             self.show_regions = show_regions
         if show_dq is not None:
             self.show_dq = show_dq
+        self.update()
+
+    def set_mirror(self, xy: tuple[int, int] | None) -> None:
+        """Draw a dashed crosshair at another pane's cursor (None clears it)."""
+        if xy != self.mirror:
+            self.mirror = xy
+            self.update()
+
+    def adopt_view(self, other) -> None:
+        """Take ``other``'s zoom, centre and orientation (a locked pane following); repaints without emitting view_changed."""
+        if self._plane is None:
+            return
+        self.view.adopt(other)
+        self.view.set_viewport(self.width(), self.height())
+        self._sync_tools()
         self.update()
 
     def set_dq_layers(self, layers: list[dqstyle.DQLayer]) -> None:
@@ -310,6 +326,11 @@ class ImageCanvas(QtWidgets.QWidget):
         if self.show_crosshair and self._cursor is not None:
             sx, sy = v.image_to_screen(*self._cursor)
             painter.setPen(self._pen(colors["crosshair"], 1.0))
+            painter.drawLine(QtCore.QPointF(0, sy), QtCore.QPointF(self.width(), sy))
+            painter.drawLine(QtCore.QPointF(sx, 0), QtCore.QPointF(sx, self.height()))
+        if self.mirror is not None and self._cursor is None:
+            sx, sy = v.image_to_screen(*self.mirror)
+            painter.setPen(self._pen(colors["crosshair"], 1.0, QtCore.Qt.PenStyle.DashLine))
             painter.drawLine(QtCore.QPointF(0, sy), QtCore.QPointF(self.width(), sy))
             painter.drawLine(QtCore.QPointF(sx, 0), QtCore.QPointF(sx, self.height()))
 

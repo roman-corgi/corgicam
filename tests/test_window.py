@@ -328,7 +328,7 @@ def test_display_popover(app, win):
     assert win.canvas.geometry() == canvas_geom                    # nothing resized
     cb = win.colorbar.geometry()
     assert pop.geometry().bottom() <= cb.top() and abs(pop.geometry().center().x() - cb.center().x()) < 60
-    assert pop.geometry().intersects(win.canvas.parentWidget().geometry())   # it lies over the image
+    assert pop.geometry().intersects(win.grid.geometry())   # it lies over the image area
     win.stretch_combo.setCurrentText("sqrt")
     win.invert_check.setChecked(True)
     assert win.session.display.stretch == "sqrt" and win.session.display.invert and win.a_invert.isChecked()
@@ -388,6 +388,71 @@ def test_dq_overlay_dialog(app, win):
     assert d.master.isChecked()
     d.close()
     win.a_dq.setChecked(False)
+
+
+def test_panes_side_by_side(app, win):
+    win.set_pane_count(1)
+    win.show_frame(0)
+    app.processEvents()
+    assert len(win.panes) == 1 and win.canvas is win.pane.canvas and not win.pane.property("current")
+    # extensions of one file side by side
+    win.tile_extensions()
+    app.processEvents()
+    assert [p.layer for p in win.panes] == ["SCI", "ERR", "DQ"] and all(p.frame is win.session.frames[0] for p in win.panes)
+    assert win.pane is win.panes[0] and win.pane.property("current") and win.panes[1].close_btn.isVisible()
+    assert win.panes[1].caption.fullText() == "a_l2b.fits · ERR"
+    assert win.grid.columns() == 3
+    # the view lock: zooming one pane zooms the others; the cursor lock mirrors the pixel
+    z0 = win.panes[1].canvas.view.zoom
+    win.canvas.zoom_in()
+    assert win.panes[1].canvas.view.zoom == win.canvas.view.zoom > z0
+    win._on_cursor(10, 12, win.panes[1])
+    assert win.panes[0].canvas.mirror == (10, 12) and win.panes[2].canvas.mirror == (10, 12) and win.panes[1].canvas.mirror is None
+    assert win.readout.texts()["layer"] == "ERR" and win.readout.texts()["value"] == "0.5"     # the readout follows the hovered pane
+    win._on_cursor(-1, -1, win.panes[1])
+    assert win.readout.texts()["layer"] == "SCI" and win.panes[0].canvas.mirror is None
+    # display locks: scale follows every pane, colour can be unlocked per pane
+    win.set_stretch("log")
+    assert all(p.display.stretch == "log" for p in win.panes)
+    win.a_lock_color.setChecked(False)
+    win.set_current_pane(win.panes[2])
+    win.set_cmap("heat")
+    assert win.panes[2].display.cmap == "heat" and win.panes[0].display.cmap != "heat" and win.session.display is win.panes[2].display
+    win.a_lock_color.setChecked(True)
+    assert win.panes[0].display.cmap == "heat"
+    win.set_cmap("roman")
+    # the same cube twice at different slices
+    win.set_pane_count(1)
+    win.show_frame(2)
+    app.processEvents()
+    assert len(win.panes) == 1 and win.pane.layer_obj().is_cube
+    win.add_pane()
+    assert len(win.panes) == 2 and win.pane is win.panes[1] and win.pane.frame is win.panes[0].frame
+    win.set_slice(1)
+    assert (win.panes[0].slice, win.panes[1].slice) == (0, 1) and "2/3" in win.slice_label.text()
+    assert win.panes[1].caption.fullText().startswith("c_l4") and "KL 4" in win.panes[1].caption.fullText()
+    win.a_lock_slice.setChecked(True)
+    win.step_slice(+1)
+    assert (win.panes[0].slice, win.panes[1].slice) == (2, 2)
+    win.a_lock_slice.setChecked(False)
+    win.tile_slices()
+    assert [p.slice for p in win.panes] == [0, 1, 2] and win.grid.columns() == 3
+    # several files side by side, stepping all of them together
+    win.tile_frames([0, 1, 3])
+    assert [win.session.frames.index(p.frame) for p in win.panes] == [0, 1, 3] and win.session.index == 0
+    win.a_lock_step.setChecked(True)
+    win.step_frame(+1)
+    assert [win.session.frames.index(p.frame) for p in win.panes] == [1, 2, 4]
+    win.a_lock_step.setChecked(False)
+    # removing panes and the grid modes
+    win.grid.set_mode("column")
+    assert win.grid.columns() == 1
+    win.grid.set_mode("grid")
+    win.remove_pane(win.panes[0])
+    assert len(win.panes) == 2 and win.pane is win.panes[0]
+    win.set_pane_count(1)
+    assert len(win.panes) == 1 and not win.a_remove_pane.isEnabled() and not win.pane.close_btn.isVisible()
+    win.show_frame(0)
 
 
 def test_app_icon(app):

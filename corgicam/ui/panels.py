@@ -271,6 +271,18 @@ class Panner(QtWidgets.QWidget):
         self.setMinimumSize(120, 100)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Expanding)
         canvas.view_changed.connect(self.update)
+
+    def set_canvas(self, canvas) -> None:
+        """Follow another pane's canvas."""
+        if canvas is self.canvas:
+            return
+        try:
+            self.canvas.view_changed.disconnect(self.update)
+        except (RuntimeError, TypeError):
+            pass
+        self.canvas = canvas
+        canvas.view_changed.connect(self.update)
+        self.update()
         self.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
 
     def _geometry(self):
@@ -360,6 +372,11 @@ class Magnifier(QtWidgets.QWidget):
         self.setMinimumSize(120, 100)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Expanding)
 
+
+    def set_canvas(self, canvas) -> None:
+        if canvas is not self.canvas:
+            self.canvas = canvas
+            self.update()
     def set_pixel(self, x: int, y: int) -> None:
         self._pixel = None if x < 0 else (x, y)
         self.update()
@@ -405,6 +422,11 @@ class ColorBar(QtWidgets.QWidget):
         self.setFixedHeight(34)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed)
 
+
+    def set_canvas(self, canvas) -> None:
+        if canvas is not self.canvas:
+            self.canvas = canvas
+            self.update()
     def paintEvent(self, event):
         p = QtGui.QPainter(self)
         theme = theming.current_theme()
@@ -643,6 +665,7 @@ class FrameList(QtWidgets.QWidget):
     remove_requested = QtCore.Signal(list)
     open_folder_requested = QtCore.Signal()
     add_files_requested = QtCore.Signal()
+    tile_requested = QtCore.Signal(list)       # rows to show side by side
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -693,6 +716,10 @@ class FrameList(QtWidgets.QWidget):
         act.triggered.connect(self._remove_selected)
         self.addAction(act)
         self.tree.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.ActionsContextMenu)
+        tile = QtGui.QAction("Show side by side", self)
+        tile.setToolTip("one pane per selected file (up to 9)")
+        tile.triggered.connect(lambda: self.tile_requested.emit(self.selected_rows() or self.visible_rows()))
+        self.tree.addAction(tile)
         self.tree.addAction(act)
 
     def set_frames(self, frames, current: int) -> None:
@@ -758,6 +785,9 @@ class FrameList(QtWidgets.QWidget):
         rows = sorted({int(it.data(0, QtCore.Qt.ItemDataRole.UserRole)) for it in self.tree.selectedItems()}, reverse=True)
         if rows:
             self.remove_requested.emit(rows)
+
+    def selected_rows(self) -> list[int]:
+        return sorted({int(it.data(0, QtCore.Qt.ItemDataRole.UserRole)) for it in self.tree.selectedItems()})
 
     def visible_rows(self) -> list[int]:
         return [i for i, it in enumerate(self._items) if not it.isHidden()]

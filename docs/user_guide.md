@@ -71,6 +71,26 @@ EXCAM - from the `*NAME` mechanism keywords, with the coronagraph mode and its d
 and λ/D, the field stop or slit, the DPAM element, exposure, gain and photon counting beside it. A
 cell shows "?" when the header lacks that keyword. Hover a cell for the keyword behind it.
 
+## Panes: several images side by side
+The View menu tiles the image area into up to nine **panes**, each showing a file at a layer and a
+slice of its own (DS9's tiled frames). **Add pane** (Ctrl+N) opens another view of the current file;
+then pick its layer in the toolbar, step its slice, or select another file in the Files window: the
+toolbar, readout, panner, colour bar, cuts and header follow the *current* pane, the one with the
+accent border (click a pane to make it current; Ctrl+Shift+W or its ✕ removes it). Three shortcuts
+set the panes up at once: **Extensions side by side** (`E`) shows SCI, ERR, DQ and the other image
+extensions of the current file; **Cube slices side by side** (Shift+E) shows up to nine slices of
+the current cube, from the current slice on; **Files side by side** shows the files selected in the
+Files window (its right-click menu has it too; all listed files when none is selected). Tile as a
+grid, in a row or in a column.
+
+**Lock across panes** (View menu) is DS9's lock: *Pan and zoom* keeps panes of the same image size on
+the same view; *Scale and limits* and *Colour map, invert, contrast and bias* make the display controls
+act on every pane (switch one off to give a pane its own stretch or colour map); *Cube slice* steps
+every cube pane together; *File stepping* makes space and backspace step the file in every pane
+(compare the same extension across a sequence); *Cursor* draws a dashed crosshair at the cursor pixel
+in the other panes. The readout and magnifier always show the pane under the mouse. The locks are
+remembered.
+
 ## Overlays
 Star marker at `STARLOCX/Y` (or CRPIX for L3+ products), detector regions on full 1200x2200 /
 2200x2200 frames (image area, prescan, parallel and serial overscan), crosshair (`C`), and the

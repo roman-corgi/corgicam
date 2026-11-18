@@ -65,4 +65,15 @@ for key in themes:
     app.processEvents()
     w.grab().save(os.path.join(out, f"{key}_viewer.png"))
     print("wrote", f"{key}_viewer.png")
+    if key == "roman":
+        for a in (w.a_cuts, w.a_header, w.a_display):
+            a.setChecked(False)
+        w.sec_instrument.set_open(False)
+        w.canvas.set_box(None)
+        w.tile_extensions()
+        app.processEvents()
+        w._on_cursor(41, 33, w.panes[1])
+        app.processEvents()
+        w.grab().save(os.path.join(out, "roman_panes.png"))
+        print("wrote roman_panes.png")
     w.close()

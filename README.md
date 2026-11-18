@@ -7,6 +7,9 @@ corgidrp: any environment with astropy, numpy, PySide6 and qtpy can run it, next
 - **corgidrp-aware files** - the image, `ERR` and `DQ` extensions (and any extra ones, `KL_THRU`,
   `CT_THRU`, ...) are layers of one file; cubes keep their slice axis with labels from the header
   (KL modes, Stokes I/Q/U/V, wavelengths); the ERR term axis is squeezed away.
+- **Panes** - up to nine tiled views: a file's extensions side by side (`E`), a cube's slices
+  (Shift+E), several files (Files window), or the same file twice; DS9-style locks for pan/zoom,
+  scale, colour, slice, file stepping and cursor
 - **Roman readout** - cursor value with ERR and decoded DQ flags; separation from the star
   (`STARLOCX/Y`) in pixels, mas and λ/D (from `PLTSCALE` and the CFAM filter); detector regions on
   L1 full frames (image area, prescan, overscans); a header summary (level, mode, masks, filter,

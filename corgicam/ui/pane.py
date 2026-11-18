@@ -1,0 +1,210 @@
+"""Panes: several images side by side (DS9's tiled frames).
+
+A :class:`ViewPane` is one view: a caption bar (file · layer · slice, with a close button) over an
+:class:`ImageCanvas`, and the state of what it shows (``frame``, ``layer``, ``slice``). Two panes may
+show the same file at different layers or slices; the layer and slice live here, not in the Frame.
+:class:`PaneGrid` tiles the panes (grid, one row or one column). The viewer window keeps one pane
+*current*: the toolbar, readout, panner, colour bar and cuts follow it, and it gets an accent border
+when there is more than one pane.
+"""
+from __future__ import annotations
+
+import math
+
+from qtpy import QtCore, QtWidgets
+
+from ..core import cgi
+from ..core.session import DisplaySettings, Frame
+from .canvas import ImageCanvas
+from .widgets.themed import ElidedLabel
+
+
+class ViewPane(QtWidgets.QFrame):
+    activated = QtCore.Signal(object)          # the pane was clicked or focused
+    close_requested = QtCore.Signal(object)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setProperty("role", "pane")
+        self.setProperty("current", False)
+        self.frame: Frame | None = None
+        self.layer: str = "sci"                # kind or name; resolved by Frame.layer_named
+        self.slice: int = 0
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(1, 1, 1, 1)
+        lay.setSpacing(0)
+        self.bar = QtWidgets.QFrame()
+        self.bar.setProperty("role", "pane_bar")
+        bl = QtWidgets.QHBoxLayout(self.bar)
+        bl.setContentsMargins(6, 0, 2, 0)
+        bl.setSpacing(4)
+        self.caption = ElidedLabel("", mode=QtCore.Qt.TextElideMode.ElideMiddle)
+        self.caption.setProperty("role", "pane_caption")
+        self.close_btn = QtWidgets.QToolButton()
+        self.close_btn.setProperty("role", "pane_close")
+        self.close_btn.setText("✕")
+        self.close_btn.setAutoRaise(True)
+        self.close_btn.setToolTip("remove this pane")
+        self.close_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        self.close_btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+        self.close_btn.clicked.connect(lambda: self.close_requested.emit(self))
+        bl.addWidget(self.caption, 1)
+        bl.addWidget(self.close_btn)
+        self.canvas = ImageCanvas()
+        lay.addWidget(self.bar)
+        lay.addWidget(self.canvas, 1)
+        self.canvas.installEventFilter(self)
+        self.bar.installEventFilter(self)
+
+    # ------------------------------------------------------------------ chrome
+    def eventFilter(self, obj, event):
+        if event.type() in (QtCore.QEvent.Type.MouseButtonPress, QtCore.QEvent.Type.FocusIn):
+            self.activated.emit(self)
+        return False
+
+    def set_current(self, on: bool) -> None:
+        if self.property("current") == bool(on):
+            return
+        self.setProperty("current", bool(on))
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.update()
+
+    def set_closable(self, on: bool) -> None:
+        self.close_btn.setVisible(on)
+
+    # ------------------------------------------------------------------ state
+    def layer_obj(self):
+        if self.frame is None or not self.frame.loaded:
+            return None
+        return self.frame.layer_named(self.layer)
+
+    def plane(self):
+        return self.canvas.plane
+
+    def plane_of(self, kind: str):
+        """The matching ERR/DQ plane for what is shown, or None."""
+        if self.frame is None or not self.frame.loaded:
+            return None
+        return self.frame.plane_of_at(kind, self.layer, self.slice)
+
+    def limits(self, display: DisplaySettings) -> tuple[float, float]:
+        if self.frame is None or not self.frame.loaded:
+            return (0.0, 1.0)
+        return self.frame.limits_at(self.layer, self.slice, display)
+
+    def star(self):
+        plane = self.canvas.plane
+        if self.frame is None or plane is None:
+            return None
+        return cgi.star_location(self.frame.header, plane.shape)
+
+    def layer_text(self) -> str:
+        lay = self.layer_obj()
+        if lay is None:
+            return ""
+        return lay.name + (f" · {lay.slice_label(self.slice)}  ({self.slice + 1}/{lay.n_slices})" if lay.is_cube else "")
+
+    def title(self) -> str:
+        if self.frame is None:
+            return ""
+        text = self.layer_text()
+        return f"{self.frame.name} · {text}" if text else self.frame.name
+
+    def present(self, frame: Frame | None, layer: str | None = None, slice_: int | None = None,
+             display: DisplaySettings | None = None, keep_view: bool = False) -> bool:
+        """Show ``frame`` (already loaded) at ``layer``/``slice_`` (defaults: what the pane showed). False if unreadable."""
+        self.frame = frame
+        if frame is None or not frame.loaded:
+            self.canvas.set_plane(None, 0, 1)
+            self.caption.setFullText(frame.name + "  (unreadable)" if frame is not None else "")
+            self.caption.setToolTip(frame.error or "" if frame is not None else "")
+            return False
+        lay = frame.layer_named(layer if layer is not None else self.layer)
+        if lay is None:
+            self.canvas.set_plane(None, 0, 1)
+            self.caption.setFullText(frame.name + "  (no image)")
+            return False
+        self.layer = lay.name
+        self.slice = max(0, min(slice_ if slice_ is not None else self.slice, lay.n_slices - 1))
+        plane = lay.plane(self.slice)
+        display = display or self.canvas.display
+        lo, hi = frame.limits_at(self.layer, self.slice, display)
+        dq = frame.plane_of_at("dq", self.layer, self.slice) if lay.kind != "dq" else None
+        self.canvas.set_display(display)
+        self.canvas.set_plane(plane, lo, hi, dq, keep_view=keep_view)
+        star = cgi.star_location(frame.header, plane.shape)
+        self.canvas.set_star((star.x, star.y) if star else None)
+        self.canvas.set_overlays(regions=cgi.detector_regions(plane.shape))
+        self.caption.setFullText(self.title())
+        self.caption.setToolTip(frame.path)
+        return True
+
+
+class PaneGrid(QtWidgets.QWidget):
+    """Tiles the panes: ``mode`` grid (near-square), row or column."""
+
+    MODES = ("grid", "row", "column")
+    MAX_PANES = 9
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.panes: list[ViewPane] = []
+        self.mode = "grid"
+        self._grid = QtWidgets.QGridLayout(self)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._grid.setSpacing(4)
+        self._used = (0, 0)
+
+    def columns(self, n: int | None = None) -> int:
+        n = len(self.panes) if n is None else n
+        if n <= 1:
+            return 1
+        if self.mode == "row":
+            return n
+        if self.mode == "column":
+            return 1
+        if n <= 3:
+            return n
+        if n == 4:
+            return 2
+        return int(math.ceil(math.sqrt(n)))
+
+    def add(self, pane: ViewPane) -> None:
+        self.panes.append(pane)
+        pane.setParent(self)
+        self.relayout()
+
+    def remove(self, pane: ViewPane) -> None:
+        if pane in self.panes:
+            self.panes.remove(pane)
+            self._grid.removeWidget(pane)
+            pane.hide()
+            pane.setParent(None)
+            self.relayout()
+
+    def set_mode(self, mode: str) -> None:
+        if mode in self.MODES and mode != self.mode:
+            self.mode = mode
+            self.relayout()
+
+    def relayout(self) -> None:
+        for p in self.panes:
+            self._grid.removeWidget(p)
+        rows_used, cols_used = self._used
+        for r in range(rows_used):
+            self._grid.setRowStretch(r, 0)
+        for c in range(cols_used):
+            self._grid.setColumnStretch(c, 0)
+        cols = self.columns()
+        rows = 0
+        for i, p in enumerate(self.panes):
+            r, c = divmod(i, cols)
+            self._grid.addWidget(p, r, c)
+            p.show()
+            rows = r + 1
+        for r in range(rows):
+            self._grid.setRowStretch(r, 1)
+        for c in range(cols):
+            self._grid.setColumnStretch(c, 1)
+        self._used = (rows, cols)

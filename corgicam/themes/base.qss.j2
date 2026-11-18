@@ -1133,3 +1133,29 @@ QLabel[role="readout_file"] {
     color: {{ p.text }};
     padding: 0px;
 }
+QFrame[role="pane"] {
+    border: {{ hair }}px solid {{ p.line }};
+    background: {{ p.line }};
+}
+QFrame[role="pane"][current="true"] {
+    border: 2px solid {{ p.action }};
+}
+QFrame[role="pane_bar"] {
+    background: {{ d.header_bg }};
+    border: none;
+    min-height: 20px;
+    max-height: 20px;
+}
+QLabel[role="pane_caption"] {
+    font-family: "{{ f.data }}";
+    font-size: {{ ty.size - 1 }}px;
+    color: {{ p.text }};
+    background: transparent;
+    padding: 0px 2px;
+}
+QToolButton[role="pane_close"] {
+    border: none;
+    padding: 0px 4px;
+    color: {{ d.label }};
+    background: transparent;
+}
