@@ -1027,10 +1027,8 @@ class ViewerWindow(ThemedWindow):
             w.blockSignals(True)
             w.setChecked(d.invert)
             w.blockSignals(False)
-        editable = d.limit_mode == "user"
         for w, what in ((self.lo_edit, "lower"), (self.hi_edit, "upper")):
-            w.setReadOnly(not editable)
-            w.setToolTip(f"{what} display limit (Limits: user makes it editable)" if not editable else f"{what} display limit: type a value and press Enter")
+            w.setToolTip(f"{what} display limit: type a value and press Enter (Limits switches to user)")
 
     def _show_limit_values(self, lo: float, hi: float) -> None:
         if not self.lo_edit.hasFocus():
@@ -1091,11 +1089,14 @@ class ViewerWindow(ThemedWindow):
             self.sync_display_controls()
 
     def _on_limits_edited(self) -> None:
+        """A value typed in a limit box: the limits become user limits (Limits: user), as in DS9."""
         try:
             lo, hi = float(self.lo_edit.text()), float(self.hi_edit.text())
         except ValueError:
+            self.statusBar().showMessage("limits must be numbers", 3000)
             return
         if hi <= lo:
+            self.statusBar().showMessage("the upper limit must be above the lower one", 3000)
             return
         d = self.display
         if d.limit_mode == "user" and (lo, hi) == (d.user_lo, d.user_hi):

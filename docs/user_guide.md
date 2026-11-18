@@ -24,8 +24,9 @@ error terms shows them as "term i".
 Click the small **display** tab at the centre of the colour bar (or press `S`, or Panels > Display
 controls) and a panel opens over the image, without moving anything else, with:
 **Scale** (stretch): linear, log, sqrt, squared, asinh, sinh, histeq (DS9's definitions).
-**Limits**: minmax, zscale, 99.5/99/98/95/90 % (symmetric cuts), user (type lo and hi in the two
-fields beside the colour bar and press Enter). **Map**: roman (the default: black, Roman navy, Roman light
+**Limits**: minmax, zscale, 99.5/99/98/95/90 % (symmetric cuts), user. The two boxes beside the
+colour bar always show the limits in use; type a value in either and press Enter to set your own
+(Limits switches to user). **Map**: roman (the default: black, Roman navy, Roman light
 blue, white), grey, inferno, viridis, magma, cividis, heat, cool, rainbow, bb, a, sls, ink (white to
 navy), coolwarm, theme; **Invert** flips it. Right-drag
 on the image changes contrast (up/down) and bias (left/right) like DS9; the panel's Reset button

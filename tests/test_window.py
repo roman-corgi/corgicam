@@ -67,11 +67,11 @@ def test_layers_slices_and_display(app, win):
     assert win.limits_combo.currentText() == "minmax" and win.stretch_combo.currentText() == "log"
     lo, hi = win.canvas.limits()
     assert float(win.lo_edit.text()) == pytest.approx(lo, rel=1e-4)
-    win.set_limit_mode("user")
+    assert not win.lo_edit.isReadOnly() and not win.hi_edit.isReadOnly()     # always editable
     win.lo_edit.setText("1")
     win.hi_edit.setText("50")
-    win._on_limits_edited()
-    assert win.canvas.limits() == (1.0, 50.0)
+    win._on_limits_edited()                     # typing limits switches Limits to user
+    assert win.canvas.limits() == (1.0, 50.0) and win.session.display.limit_mode == "user" and win.limits_combo.currentText() == "user"
     # display settings persist across frames
     win.step_frame(+1)
     app.processEvents()
