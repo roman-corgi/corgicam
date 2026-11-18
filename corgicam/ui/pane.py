@@ -1,7 +1,7 @@
 """Panes: several images side by side (DS9's tiled frames).
 
-A :class:`ViewPane` is one view: a caption bar (file · layer · slice, with a close button) over an
-:class:`ImageCanvas`, and the state of what it shows (``frame``, ``layer``, ``slice``). Two panes may
+A :class:`ViewPane` is one view: a caption bar (file name and slice, the layer drop-down, a close
+button) over an :class:`ImageCanvas`, and the state of what it shows (``frame``, ``layer``, ``slice``). Two panes may
 show the same file at different layers or slices; the layer and slice live here, not in the Frame.
 :class:`PaneGrid` tiles the panes (grid, one row or one column). The viewer window keeps one pane
 *current*: the toolbar, readout, panner, colour bar and cuts follow it, and it gets an accent border
@@ -22,6 +22,7 @@ from .widgets.themed import ElidedLabel
 class ViewPane(QtWidgets.QFrame):
     activated = QtCore.Signal(object)          # the pane was clicked or focused
     close_requested = QtCore.Signal(object)
+    layer_requested = QtCore.Signal(object, str)   # (pane, layer name) picked in the pane's drop-down
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -40,6 +41,12 @@ class ViewPane(QtWidgets.QFrame):
         bl.setSpacing(4)
         self.caption = ElidedLabel("", mode=QtCore.Qt.TextElideMode.ElideMiddle)
         self.caption.setProperty("role", "pane_caption")
+        self.layer_combo = QtWidgets.QComboBox()
+        self.layer_combo.setProperty("role", "pane_layer")
+        self.layer_combo.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.layer_combo.setToolTip("image extension shown in this pane: SCI, ERR, DQ or an extra image HDU")
+        self.layer_combo.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        self.layer_combo.currentTextChanged.connect(lambda name: name and self.layer_requested.emit(self, name))
         self.close_btn = QtWidgets.QToolButton()
         self.close_btn.setProperty("role", "pane_close")
         self.close_btn.setText("✕")
@@ -49,6 +56,7 @@ class ViewPane(QtWidgets.QFrame):
         self.close_btn.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
         self.close_btn.clicked.connect(lambda: self.close_requested.emit(self))
         bl.addWidget(self.caption, 1)
+        bl.addWidget(self.layer_combo)
         bl.addWidget(self.close_btn)
         self.canvas = ImageCanvas()
         lay.addWidget(self.bar)
@@ -106,10 +114,24 @@ class ViewPane(QtWidgets.QFrame):
         return lay.name + (f" · {lay.slice_label(self.slice)}  ({self.slice + 1}/{lay.n_slices})" if lay.is_cube else "")
 
     def title(self) -> str:
+        """Caption: the file name and, for a cube, the slice (the layer is the drop-down beside it)."""
         if self.frame is None:
             return ""
-        text = self.layer_text()
-        return f"{self.frame.name} · {text}" if text else self.frame.name
+        lay = self.layer_obj()
+        if lay is not None and lay.is_cube:
+            return f"{self.frame.name} · {lay.slice_label(self.slice)}  ({self.slice + 1}/{lay.n_slices})"
+        return self.frame.name
+
+    def _fill_layers(self, frame: Frame | None) -> None:
+        names = [lay.name for lay in frame.file.layers] if frame is not None and frame.loaded else []
+        combo = self.layer_combo
+        combo.blockSignals(True)
+        if names != [combo.itemText(i) for i in range(combo.count())]:
+            combo.clear()
+            combo.addItems(names)
+        combo.setCurrentText(self.layer)
+        combo.setVisible(bool(names))
+        combo.blockSignals(False)
 
     def present(self, frame: Frame | None, layer: str | None = None, slice_: int | None = None,
              display: DisplaySettings | None = None, keep_view: bool = False) -> bool:
@@ -119,6 +141,7 @@ class ViewPane(QtWidgets.QFrame):
             self.canvas.set_plane(None, 0, 1)
             self.caption.setFullText(frame.name + "  (unreadable)" if frame is not None else "")
             self.caption.setToolTip(frame.error or "" if frame is not None else "")
+            self._fill_layers(None)
             return False
         lay = frame.layer_named(layer if layer is not None else self.layer)
         if lay is None:
@@ -138,6 +161,7 @@ class ViewPane(QtWidgets.QFrame):
         self.canvas.set_overlays(regions=cgi.detector_regions(plane.shape))
         self.caption.setFullText(self.title())
         self.caption.setToolTip(frame.path)
+        self._fill_layers(frame)
         return True
 
 

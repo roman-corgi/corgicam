@@ -25,6 +25,7 @@ list with LRU cache; five themes; xpra remote recipe; 20 offscreen tests.
   Cube slices side by side (Shift+E), Files side by side (Files window); locks across panes for pan/zoom, scale and
   limits, colour, cube slice, file stepping and cursor (per-pane display settings when a lock is off); the readout and
   magnifier follow the pane under the mouse, everything else the current pane (`ui/pane.py`).
+- The Layer drop-down moved from the toolbar to each pane's bar: every pane picks its own extension.
 - Files window: a right-click no longer shows the row; its menu has Show in the current pane, Open in a new pane,
   Show side by side and Remove.
 - DQ overlay per flag bit: Overlay > "DQ overlay colours…" chooses, for each corgidrp flag, whether it is drawn, its

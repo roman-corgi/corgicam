@@ -1143,8 +1143,14 @@ QFrame[role="pane"][current="true"] {
 QFrame[role="pane_bar"] {
     background: {{ d.header_bg }};
     border: none;
+    min-height: 26px;
+    max-height: 26px;
+}
+QComboBox[role="pane_layer"] {
     min-height: 20px;
-    max-height: 20px;
+    max-height: 22px;
+    padding: 0px 22px 0px 6px;
+    font-size: {{ ty.size - 1 }}px;
 }
 QLabel[role="pane_caption"] {
     font-family: "{{ f.data }}";

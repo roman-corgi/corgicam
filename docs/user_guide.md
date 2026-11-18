@@ -13,9 +13,11 @@ through the visible files only). Delete removes selected files from the list; Fi
 it. The status bar always shows where you are in the list (4/62) and how many files are in memory.
 
 ## Layers and cubes
-The toolbar's **Layer** box switches between the file's image extensions: SCI, ERR, DQ and any extra
-image HDU (KL_THRU, CT_THRU, PTC...). For cubes a slice group appears next to it: the axis name, a
-slider and the current slice with its position ("KL 4 · 2/3"); the readout's Layer row repeats it.
+The **Layer** drop-down on each pane's bar switches that pane between the file's image extensions:
+SCI, ERR, DQ and any extra image HDU (KL_THRU, CT_THRU, PTC...), so one pane can show ERR while
+another shows SCI. For cubes a slice group appears in the toolbar for the current pane: the axis
+name, a slider and the current slice with its position ("KL 4 · 2/3"); the pane's bar and the
+readout's Layer row repeat it.
 Slices are KL modes (`KLMODEi`), Stokes I/Q/U/V (`CTYPE3 = STOKES`), wavelengths (`CTYPE3 = WAVE`) or
 plain indices; `.` and `,` step through them. ERR cubes carry the SCI labels; a 2D ERR with several
 error terms shows them as "term i".

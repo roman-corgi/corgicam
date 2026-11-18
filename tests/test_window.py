@@ -400,7 +400,11 @@ def test_panes_side_by_side(app, win):
     app.processEvents()
     assert [p.layer for p in win.panes] == ["SCI", "ERR", "DQ"] and all(p.frame is win.session.frames[0] for p in win.panes)
     assert win.pane is win.panes[0] and win.pane.property("current") and win.panes[1].close_btn.isVisible()
-    assert win.panes[1].caption.fullText() == "a_l2b.fits · ERR"
+    assert win.panes[1].caption.fullText() == "a_l2b.fits" and win.panes[1].layer_combo.currentText() == "ERR"
+    win.panes[1].layer_combo.setCurrentText("DQ")        # the pane's own drop-down changes only that pane
+    assert [p.layer for p in win.panes] == ["SCI", "DQ", "DQ"] and win.pane is win.panes[1] and win.layer_combo is win.panes[1].layer_combo
+    win.panes[1].layer_combo.setCurrentText("ERR")
+    win.set_current_pane(win.panes[0])
     assert win.grid.columns() == 3
     # the view lock: zooming one pane zooms the others; the cursor lock mirrors the pixel
     z0 = win.panes[1].canvas.view.zoom
@@ -424,6 +428,7 @@ def test_panes_side_by_side(app, win):
     # the same cube twice at different slices
     win.set_pane_count(1)
     win.show_frame(2)
+    win.set_layer("SCI")                        # the kept pane was the DQ one
     app.processEvents()
     assert len(win.panes) == 1 and win.pane.layer_obj().is_cube
     win.add_pane()
@@ -431,6 +436,7 @@ def test_panes_side_by_side(app, win):
     win.set_slice(1)
     assert (win.panes[0].slice, win.panes[1].slice) == (0, 1) and "2/3" in win.slice_label.text()
     assert win.panes[1].caption.fullText().startswith("c_l4") and "KL 4" in win.panes[1].caption.fullText()
+    assert win.panes[1].layer_combo.currentText() == "SCI" and win.panes[1].layer_combo.count() == 4
     win.a_lock_slice.setChecked(True)
     win.step_slice(+1)
     assert (win.panes[0].slice, win.panes[1].slice) == (2, 2)

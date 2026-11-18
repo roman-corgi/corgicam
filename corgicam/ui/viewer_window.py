@@ -187,6 +187,11 @@ class ViewerWindow(ThemedWindow):
         return self.grid.panes
 
     @property
+    def layer_combo(self) -> QtWidgets.QComboBox:
+        """The current pane's layer drop-down (each pane has its own, on its bar)."""
+        return self.pane.layer_combo
+
+    @property
     def display(self):
         """The current pane's display settings (the controls edit these; locks copy them to the other panes)."""
         return self.pane.display
@@ -218,6 +223,7 @@ class ViewerWindow(ThemedWindow):
         c.clicked.connect(lambda x, y, p=pane: self._on_click(x, y, p))
         pane.activated.connect(self.set_current_pane)
         pane.close_requested.connect(self.remove_pane)
+        pane.layer_requested.connect(lambda p, name: (self.set_current_pane(p), self.set_layer(name)))
         self.grid.add(pane)
         return pane
 
@@ -653,12 +659,7 @@ class ViewerWindow(ThemedWindow):
             return a
         tb.addAction(twin(self.a_open, "Open"))
         tb.addSeparator()
-        # layer group: caption + combo; the slice group (axis name, slider, "KL 4 · 2/3") shows for cubes only
-        self.layer_combo = QtWidgets.QComboBox()
-        self.layer_combo.setMinimumWidth(96)
-        self.layer_combo.setToolTip("image extension to show: SCI, ERR, DQ or an extra image HDU")
-        self.layer_combo.currentTextChanged.connect(self._on_layer_combo)
-        tb.addWidget(self._tool_group("Layer", self.layer_combo))
+        # the layer drop-down sits on each pane's bar; the slice group (axis name, slider, "KL 4 · 2/3") shows for cubes only
         self.slice_axis_label = QtWidgets.QLabel("slice")
         self.slice_axis_label.setProperty("role", "tool_caption")
         self.slice_slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
@@ -956,14 +957,7 @@ class ViewerWindow(ThemedWindow):
         self.statusBar().showMessage(f"{fr.name}   {cgi.title_line(fr.header, plane.shape)}   {self.session.index + 1}/{len(self.session.frames)}   {self.session.n_loaded} loaded")
 
     def _fill_layer_combo(self, pane: ViewPane | None) -> None:
-        self.layer_combo.blockSignals(True)
-        self.layer_combo.clear()
-        fr = pane.frame if pane is not None else None
-        if fr is not None and fr.loaded:
-            for lay in fr.file.layers:
-                self.layer_combo.addItem(lay.name)
-            self.layer_combo.setCurrentText(pane.layer)
-        self.layer_combo.blockSignals(False)
+        """The pane fills its own layer drop-down; the toolbar's slice group follows the current pane."""
         self._sync_slice_controls(pane)
 
     def _sync_slice_controls(self, pane: ViewPane | None) -> None:
@@ -979,10 +973,6 @@ class ViewerWindow(ThemedWindow):
             self.slice_axis_label.setText(lay.slice_axis or "slice")
             self.slice_label.setText(f"{lay.slice_label(pane.slice)} · {pane.slice + 1}/{lay.n_slices}")
             self.slice_label.setToolTip(f"{lay.slice_axis}: slice {pane.slice + 1} of {lay.n_slices}")
-
-    def _on_layer_combo(self, name: str) -> None:
-        if name:
-            self.set_layer(name)
 
     def set_layer(self, kind_or_name: str) -> None:
         """The current pane's image extension."""

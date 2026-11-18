@@ -32,7 +32,7 @@ layout, the same theme engine as `../corgidrp_gui` and `../corgisim_gui` (a copy
     corgicam/ui/panels.py       ReadoutStrip (DS9 info strip above the image), Panner, Magnifier, ColorBar, CutsPanel/ProfilePlot, StatsPanel, FrameList
     corgicam/ui/header_view.py  HeaderTable, HeaderPanel (HDU drop-down, filter, copy; tables built lazily)
     corgicam/ui/dq_dialog.py    DQOverlayDialog: non-modal per-bit show/colour/opacity rows (Overlay > DQ overlay colours…)
-    corgicam/ui/pane.py         ViewPane (caption bar + ImageCanvas; frame/layer/slice/display of its own) and PaneGrid (grid/row/column tiling)
+    corgicam/ui/pane.py         ViewPane (bar with caption, layer drop-down and ✕, over an ImageCanvas; frame/layer/slice/display of its own) and PaneGrid
     corgicam/ui/instrument_panel.py  OpticalTrainStrip + InstrumentPanel (corgisim_gui's Setup View strip, from the header); ui/glyphs.py paints the elements
     corgicam/ui/widgets/collapsible.py  CollapsibleSection (bottom sections that fold to their bar)
     corgicam/ui/widgets/popover.py  Popover + PopoverTab: a panel floating over the image above an anchor (the display controls)
