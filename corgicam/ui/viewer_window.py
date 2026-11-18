@@ -147,6 +147,7 @@ class ViewerWindow(ThemedWindow):
         self.frame_list.open_folder_requested.connect(self.open_folder_dialog)
         self.frame_list.add_files_requested.connect(self.open_dialog)
         self.frame_list.tile_requested.connect(self.tile_frames)
+        self.frame_list.open_in_pane_requested.connect(self.open_in_new_pane)
         self.dq_dialog: DQOverlayDialog | None = None
         self.dock_files = self._dock("Files", self.frame_list, "dockFiles", QtCore.QSize(460, 520))
 
@@ -317,6 +318,13 @@ class ViewerWindow(ThemedWindow):
         self.session.index = rows[0]
         self._sync_current_pane()
         self.statusBar().showMessage(f"{len(rows)} files side by side", 4000)
+
+    def open_in_new_pane(self, row: int) -> None:
+        """A new pane (becoming current) showing file ``row`` at the current pane's layer and slice."""
+        if not (0 <= row < len(self.session.frames)):
+            return
+        pane = self.add_pane()
+        self.show_frame(row, pane=pane)
 
     def _refresh_panes(self) -> None:
         """After files left the list: panes that showed them show the current file instead (or nothing)."""

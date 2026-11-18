@@ -121,7 +121,9 @@ display popover and the instrument strip; what is open, and where the windows ar
 snapped in), is remembered (Panels > Reset layout floats the windows and folds the sections). The
 **Files** window lists the opened files with their level, mode, filter, DPAM, exposure and shape:
 **Open folder…** replaces the list with that folder's FITS files (the folder is shown beside the
-button), **Add files…** adds to it, the filter box narrows it, Delete removes rows. Theme menu
+button), **Add files…** adds to it, the filter box narrows it, Delete removes rows. A click shows
+the file in the current pane; a right-click leaves the shown file alone and offers "Show in the
+current pane", "Open in a new pane", "Show side by side" (the selection, or that row) and "Remove". Theme menu
 switches the style; user themes go in `~/.corgicam/themes/*.toml`.
 
 ## Remote

@@ -2,7 +2,7 @@
 import os
 
 import pytest
-from qtpy import QtCore, QtGui
+from qtpy import QtCore, QtGui, QtWidgets
 
 
 @pytest.fixture
@@ -452,6 +452,29 @@ def test_panes_side_by_side(app, win):
     assert len(win.panes) == 2 and win.pane is win.panes[0]
     win.set_pane_count(1)
     assert len(win.panes) == 1 and not win.a_remove_pane.isEnabled() and not win.pane.close_btn.isVisible()
+    win.show_frame(0)
+
+
+def test_files_window_right_click_and_new_pane(app, win):
+    win.set_pane_count(1)
+    win.show_frame(0)
+    app.processEvents()
+    tree = win.frame_list.tree
+    item = tree.topLevelItem(3)
+    pos = tree.visualItemRect(item).center()
+    vp_pos = QtCore.QPointF(pos)
+    press = QtGui.QMouseEvent(QtCore.QEvent.Type.MouseButtonPress, vp_pos, QtCore.QPointF(tree.viewport().mapToGlobal(pos)),
+                              QtCore.Qt.MouseButton.RightButton, QtCore.Qt.MouseButton.RightButton, QtCore.Qt.KeyboardModifier.NoModifier)
+    QtWidgets.QApplication.sendEvent(tree.viewport(), press)
+    app.processEvents()
+    assert win.session.index == 0 and win.frame_list.current_row() == 0      # a right-click does not show the row
+    assert win.frame_list.context_rows(3) == [3]
+    win.open_in_new_pane(3)
+    app.processEvents()
+    assert len(win.panes) == 2 and win.pane is win.panes[1]
+    assert win.session.frames.index(win.panes[1].frame) == 3 and win.session.frames.index(win.panes[0].frame) == 0
+    assert win.session.index == 3 and win.frame_list.current_row() == 3
+    win.set_pane_count(1)
     win.show_frame(0)
 
 

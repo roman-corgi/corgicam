@@ -651,6 +651,26 @@ class StatsPanel(QtWidgets.QWidget):
 
 
 # --------------------------------------------------------------------------- frame list
+class _FileTree(QtWidgets.QTreeWidget):
+    """The list itself: a right-click opens the menu for the row under the mouse without making it current
+    (Qt would otherwise select it on the press, which shows it in the current pane)."""
+
+    def __init__(self, owner: "FrameList"):
+        super().__init__()
+        self._owner = owner
+
+    def mousePressEvent(self, event):
+        if event.button() == QtCore.Qt.MouseButton.RightButton:
+            return                      # no selection change; contextMenuEvent follows
+        super().mousePressEvent(event)
+
+    def contextMenuEvent(self, event):
+        item = self.itemAt(event.pos())
+        row = int(item.data(0, QtCore.Qt.ItemDataRole.UserRole)) if item is not None else -1
+        self._owner.show_context_menu(row, event.globalPos())
+        event.accept()
+
+
 class FrameList(QtWidgets.QWidget):
     """The files in columns (name, level, mode, filter, DPAM, exposure, shape) with a filter box.
 
@@ -666,6 +686,7 @@ class FrameList(QtWidgets.QWidget):
     open_folder_requested = QtCore.Signal()
     add_files_requested = QtCore.Signal()
     tile_requested = QtCore.Signal(list)       # rows to show side by side
+    open_in_pane_requested = QtCore.Signal(int)   # a row for a new pane
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -691,7 +712,7 @@ class FrameList(QtWidgets.QWidget):
         self.filter.setPlaceholderText("filter (name, level, filter...)")
         self.filter.setClearButtonEnabled(True)
         lay.addWidget(self.filter)
-        self.tree = QtWidgets.QTreeWidget()
+        self.tree = _FileTree(self)
         self.tree.setColumnCount(len(self.COLUMNS))
         self.tree.setHeaderLabels(list(self.COLUMNS))
         self.tree.setRootIsDecorated(False)
@@ -710,17 +731,34 @@ class FrameList(QtWidgets.QWidget):
         self.tree.currentItemChanged.connect(self._on_current)
         self._block = False
         self._items: list[QtWidgets.QTreeWidgetItem] = []
-        act = QtGui.QAction("Remove from list", self)
-        act.setShortcut(QtGui.QKeySequence.StandardKey.Delete)
-        act.setShortcutContext(QtCore.Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        act.triggered.connect(self._remove_selected)
-        self.addAction(act)
-        self.tree.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.ActionsContextMenu)
-        tile = QtGui.QAction("Show side by side", self)
-        tile.setToolTip("one pane per selected file (up to 9)")
-        tile.triggered.connect(lambda: self.tile_requested.emit(self.selected_rows() or self.visible_rows()))
-        self.tree.addAction(tile)
-        self.tree.addAction(act)
+        self.a_remove = QtGui.QAction("Remove from list", self)
+        self.a_remove.setShortcut(QtGui.QKeySequence.StandardKey.Delete)
+        self.a_remove.setShortcutContext(QtCore.Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.a_remove.triggered.connect(self._remove_selected)
+        self.addAction(self.a_remove)
+        self.tree.setContextMenuPolicy(QtCore.Qt.ContextMenuPolicy.DefaultContextMenu)
+
+    def context_rows(self, row: int) -> list[int]:
+        """The rows a context action works on: the selection when the clicked row is in it, else that row."""
+        sel = self.selected_rows()
+        return sel if row in sel else ([row] if row >= 0 else sel)
+
+    def show_context_menu(self, row: int, global_pos) -> None:
+        menu = QtWidgets.QMenu(self)
+        if row >= 0:
+            a = menu.addAction("Show in the current pane")
+            a.triggered.connect(lambda: self.selected.emit(row))
+            a = menu.addAction("Open in a new pane")
+            a.triggered.connect(lambda: self.open_in_pane_requested.emit(row))
+        rows = self.context_rows(row)
+        a = menu.addAction(f"Show {len(rows)} files side by side" if len(rows) > 1 else "Show side by side")
+        a.setEnabled(bool(rows))
+        a.triggered.connect(lambda: self.tile_requested.emit(rows))
+        menu.addSeparator()
+        a = menu.addAction("Remove from list")
+        a.setEnabled(bool(rows))
+        a.triggered.connect(lambda: self.remove_requested.emit(rows))
+        menu.popup(global_pos)
 
     def set_frames(self, frames, current: int) -> None:
         self._block = True
