@@ -1,0 +1,93 @@
+import numpy as np
+import pytest
+
+from corgicam.core import stretch as st
+from corgicam.core.transform import ViewTransform, zoom_label
+
+
+def test_limits_modes():
+    rng = np.random.default_rng(0)
+    a = rng.normal(0, 1, (100, 100))
+    a[0, 0] = np.nan
+    a[0, 1] = 1e6
+    lo, hi = st.limits(a, "minmax")
+    assert lo < -3 and hi == 1e6
+    lo, hi = st.limits(a, "zscale")
+    assert -6 < lo < -1 and 1 < hi < 6
+    lo, hi = st.limits(a, "99%")
+    assert -3.5 < lo < -2 and 2 < hi < 3.5
+    assert st.limits(a, "user", (1.0, 2.0)) == (1.0, 2.0)
+    assert st.limits(a, "user", (None, 2.0))[1] == 2.0
+    with pytest.raises(ValueError):
+        st.limits(a, "bogus")
+    assert st.limits(np.zeros((3, 3)), "zscale") == (0.0, 1.0)
+
+
+def test_stretches_and_inverse():
+    x = np.linspace(0, 1, 11)
+    for kind in st.STRETCHES:
+        y = st.stretch(x, kind)
+        assert y.min() >= 0 and y.max() <= 1.0 + 1e-9
+        assert y[0] <= y[-1]
+        if kind != "histeq":
+            assert np.allclose(st.inverse_stretch(y, kind), x, atol=1e-9)
+    n = st.normalise(np.array([[np.nan, 0.0, 5.0, 10.0, 20.0]]), 0.0, 10.0, "linear")
+    assert np.allclose(n, [[0, 0, 0.5, 1, 1]])
+    cb = st.contrast_bias(np.array([0.5]), 2.0, 0.5)
+    assert cb[0] == 0.5
+    assert st.contrast_bias(np.array([0.25]), 2.0, 0.5)[0] == 0.0
+
+
+def test_roman_map_is_default_and_monotonic():
+    from corgicam.core.session import DisplaySettings
+    assert DisplaySettings().cmap == "roman" and st.COLORMAPS[0] == "roman"
+    t = st.lut("roman")
+    assert tuple(t[0]) == (0, 0, 0) and tuple(t[-1]) == (255, 255, 255)
+    assert tuple(t[51]) == (0, 39, 107) and tuple(t[199]) == (112, 203, 255)      # navy at 0.2, light blue at 0.78
+    luma = 0.299 * t[:, 0] + 0.587 * t[:, 1] + 0.114 * t[:, 2]
+    assert (np.diff(luma) >= 0).all()
+
+
+def test_luts():
+    for name in st.COLORMAPS:
+        t = st.lut(name)
+        assert t.shape == (256, 3) and t.dtype == np.uint8
+    assert (st.lut("grey", invert=True)[0] == 255).all()
+    rgb = st.colourise(np.array([[0.0, 1.0]]), st.lut("grey"))
+    assert rgb.shape == (1, 2, 3) and rgb[0, 0, 0] == 0 and rgb[0, 1, 0] == 255
+
+
+def test_transform_round_trip():
+    t = ViewTransform()
+    t.set_viewport(800, 600)
+    t.set_image((1200, 2200))
+    assert t.cx == 1099.5 and t.cy == 599.5
+    assert t.image_to_screen(t.cx, t.cy) == (400.0, 300.0)
+    for rot in (0, 90, 180, 270):
+        for fx in (False, True):
+            for fy in (False, True):
+                t.set_rotation(rot)
+                t.flip_x, t.flip_y = fx, fy
+                sx, sy = t.image_to_screen(123.0, 45.0)
+                x, y = t.screen_to_image(sx, sy)
+                assert abs(x - 123) < 1e-9 and abs(y - 45) < 1e-9
+    t.set_rotation(0)
+    t.flip_x = t.flip_y = False
+    # y up: a larger y is higher on screen (smaller sy)
+    assert t.image_to_screen(0, 10)[1] < t.image_to_screen(0, 0)[1]
+    # zoom around a point keeps that point fixed
+    ix, iy = t.screen_to_image(100, 100)
+    t.zoom_at(100, 100, 3.0)
+    jx, jy = t.screen_to_image(100, 100)
+    assert abs(ix - jx) < 1e-9 and abs(iy - jy) < 1e-9
+    t.pan_screen(50, 0)
+    assert abs(t.screen_to_image(150, 100)[0] - jx) < 1e-9
+    assert t.screen_to_pixel(-10000, 0) is None
+    t.fit()
+    x0, y0, x1, y1 = t.visible_image_rect()
+    assert x0 <= 0 and y0 <= 0 and x1 >= 2199 and y1 >= 1199
+    t.zoom_step(+1)
+    assert t.zoom == 0.5
+    t.zoom_step(-1)
+    assert t.zoom == 0.25
+    assert zoom_label(2.0) == "2x" and zoom_label(0.25) == "1/4"

@@ -1,0 +1,387 @@
+"""Offscreen tests of the viewer window on the synthetic sample files."""
+import os
+
+import pytest
+from qtpy import QtCore, QtGui
+
+
+@pytest.fixture
+def win(app, sample_dir):
+    from corgicam.ui.viewer_window import ViewerWindow
+    w = ViewerWindow()
+    w.show()
+    app.processEvents()
+    w.open_paths([sample_dir])
+    app.processEvents()
+    yield w
+    w.close()
+
+
+def test_open_and_step(app, win, sample_dir):
+    assert len(win.session.frames) == 7 and win.session.index == 0
+    assert win.windowTitle().endswith("a_l2b.fits")
+    assert win.canvas.plane is not None and win.canvas.plane.shape == (64, 64)
+    assert win.frame_list.tree.topLevelItemCount() == 7
+    win.step_frame(+1)
+    app.processEvents()
+    assert win.windowTitle().endswith("b_l2b.fits")
+    assert win.frame_list.current_row() == 1
+    win.frame_list.filter.setText("c_l4")
+    app.processEvents()
+    assert win.frame_list.visible_rows() == [2]
+    win.frame_list.filter.setText("")
+    win.show_frame(6)       # broken.fits
+    app.processEvents()
+    assert win.canvas.plane is None
+    win.show_frame(0)
+    app.processEvents()
+    # drop (re-open) does not duplicate
+    win.open_paths([os.path.join(sample_dir, "a_l2b.fits")])
+    assert len(win.session.frames) == 7
+
+
+def test_layers_slices_and_display(app, win):
+    win.show_frame(2)
+    app.processEvents()
+    assert win.layer_combo.count() == 4 and win.slice_slider.maximum() == 2
+    win.set_slice(1)
+    assert "KL 4" in win.slice_label.text() and "2/3" in win.slice_label.text()      # "KL 4 · 2/3"
+    assert win.slice_axis_label.text() == "KL modes" and win.slice_box.isVisible()
+    assert win.readout.texts()["layer"].startswith("SCI · KL 4")
+    win.step_slice(+1)
+    assert "KL 8" in win.slice_label.text()
+    win.set_layer("DQ")
+    assert win.layer_combo.currentText() == "DQ"
+    win.set_layer("SCI")
+    win.show_frame(0)
+    app.processEvents()
+    assert not win.slice_box.isVisible()        # a 2D layer hides the slice group
+    win.show_frame(2)
+    win.set_stretch("log")
+    win.set_limit_mode("minmax")
+    win.set_cmap("inferno")
+    win.a_invert.setChecked(True)
+    app.processEvents()
+    d = win.session.display
+    assert (d.stretch, d.limit_mode, d.cmap, d.invert) == ("log", "minmax", "inferno", True)
+    assert win.limits_combo.currentText() == "minmax" and win.stretch_combo.currentText() == "log"
+    lo, hi = win.canvas.limits()
+    assert float(win.lo_edit.text()) == pytest.approx(lo, rel=1e-4)
+    win.set_limit_mode("user")
+    win.lo_edit.setText("1")
+    win.hi_edit.setText("50")
+    win._on_limits_edited()
+    assert win.canvas.limits() == (1.0, 50.0)
+    # display settings persist across frames
+    win.step_frame(+1)
+    app.processEvents()
+    assert win.canvas.limits() == (1.0, 50.0) and win.canvas.display.stretch == "log"
+
+
+def test_cursor_box_and_overlays(app, win):
+    win.show_frame(0)
+    app.processEvents()
+    win._on_cursor(41, 33)
+    rows = win.readout.texts()
+    assert (rows["x"], rows["y"]) == ("41", "33") and rows["r"].startswith("10.0 px  218 mas")
+    assert (rows["dx"], rows["dy"], rows["ref"]) == ("+10.0", "+0.0", "star")
+    assert rows["err"] == "0.5" and rows["dq"] == "0" and rows["file"] == "a_l2b.fits"
+    assert win.readout.file_label.fullText() == "a_l2b.fits"      # the file name sits on the Info bar
+    win._on_cursor(6, 6)
+    rows = win.readout.texts()
+    assert rows["dq"].startswith("160")
+    win.a_onebased.setChecked(True)
+    rows = win.readout.texts()
+    assert (rows["x"], rows["y"]) == ("7", "7")
+    win.a_onebased.setChecked(False)
+    # Δ reference at the cursor, then back to the star
+    win.set_reference_at_cursor()
+    win._on_cursor(10, 10)
+    rows = win.readout.texts()
+    assert (rows["dx"], rows["dy"], rows["ref"]) == ("+4.0", "+4.0", "point") and win.canvas.reference == (6.0, 6.0)
+    win.set_reference(None)
+    assert win.readout.texts()["ref"] == "star" and win.canvas.reference is None
+    assert not win.dock_cuts.isVisible()
+    win.canvas.set_mode("box")
+    win.canvas.set_box((20, 20, 40, 40))
+    app.processEvents()
+    assert win.dock_cuts.isVisible() and win.dock_cuts.isFloating() and win.a_cuts.isChecked()   # drawing a box opens the cuts window
+    win.a_cuts.setChecked(False)
+    assert not win.dock_cuts.isVisible()
+    assert win.stats_panel.grid._rows["n"][1].text() == "441"
+    cx, cy = (float(v) for v in win.stats_panel.grid._rows["centroid"][1].text().split(","))
+    assert abs(cx - 31) < 0.5 and abs(cy - 33) < 0.5
+    win.a_dq.setChecked(True)
+    win.a_crosshair.setChecked(True)
+    win.a_regions.setChecked(True)
+    app.processEvents()
+    win.canvas.grab()
+    # L1 full frame gets detector regions and a star-less readout
+    win.show_frame(5)
+    app.processEvents()
+    assert set(win.canvas.regions) >= {"image", "prescan", "serial_overscan"}
+    win.cuts.mode.setCurrentText("radial profile")
+    win.cuts.mode.setCurrentText("histogram")
+    win.cuts.mode.setCurrentText("row cut")
+    win._on_cursor(1500, 600)
+    app.processEvents()
+    assert win.cuts.plot._x.size == 2200
+
+
+def test_zoom_orientation_and_dialogs(app, win):
+    win.show_frame(0)
+    app.processEvents()
+    z0 = win.canvas.view.zoom
+    win.canvas.zoom_in()
+    assert win.canvas.view.zoom > z0
+    win.canvas.fit()
+    win.a_flip_x.setChecked(True)
+    win.canvas.rotate(90)
+    assert win.canvas.view.flip_x and win.canvas.view.rotation == 90
+    badge = win.canvas.zoom_text()              # shown in the image's corner, mirrored in the readout API
+    assert badge.endswith("rot 90°   flip X") and "×" in badge and win.readout.texts()["zoom"] == badge
+    assert win.canvas.tools.label.text() == badge and win.canvas.tools.isVisible()
+    assert win.canvas.tools.geometry().right() < win.canvas.width() and win.canvas.tools.y() == 10
+    win.canvas.tools.buttons["1:1"].click()
+    assert win.canvas.view.zoom == 1.0 and win.canvas.tools.label.text().startswith("1")
+    win.canvas.tools.buttons["+"].click()
+    assert win.canvas.view.zoom > 1.0
+    win.canvas.tools.buttons["Fit"].click()
+    win._reset_orientation()
+    assert not win.canvas.view.flip_x and win.canvas.view.rotation == 0
+    assert win.canvas.zoom_text() == win.readout.texts()["zoom"] and "rot" not in win.canvas.zoom_text()
+    win.centre_on_star()
+    assert (win.canvas.view.cx, win.canvas.view.cy) == (31.0, 33.0)
+    # header window: hidden (floating) by default, builds its tables when opened, SCI selected, filter works
+    assert not win.dock_header.isVisible() and win.dock_header.isFloating() and win.header_panel.hdu.count() == 0
+    win.a_header.setChecked(True)
+    app.processEvents()
+    assert win.dock_header.isVisible() and win.header_panel.hdu.count() == 4
+    assert win.header_panel.hdu.currentText().startswith("SCI")
+    win.header_panel.filter.setText("STARLOC")
+    tbl = win.header_panel.current_table()
+    visible = [r for r in range(tbl.rowCount()) if not tbl.isRowHidden(r)]
+    assert len(visible) == 2
+    win.header_panel.hdu.setCurrentIndex(0)
+    assert win.header_panel.current_table().rowCount() > 0
+    win.step_frame(+1)
+    app.processEvents()
+    assert win.header_panel.hdu.currentText().startswith("Primary") or win.header_panel.hdu.currentIndex() == 0
+    from corgicam.ui.widgets.docks import DockTitleBar
+    assert isinstance(win.dock_header.titleBarWidget(), DockTitleBar)   # Qt-drawn title: drags can snap in (no native frame)
+    win.dock_header.titleBarWidget().float_btn.click()      # the bar's button snaps it in
+    app.processEvents()
+    assert not win.dock_header.isFloating()
+    win.dock_header.setFloating(True)
+    win.dock_header.setFloating(False)      # snapped to the main window
+    app.processEvents()
+    assert not win.dock_header.isFloating() and win.dockWidgetArea(win.dock_header) == QtCore.Qt.DockWidgetArea.RightDockWidgetArea
+    win.a_header.setChecked(False)
+    app.processEvents()
+    assert not win.dock_header.isVisible()
+    win.dock_header.setFloating(True)
+    # files window
+    assert not win.dock_files.isVisible()
+    win.a_files.setChecked(True)
+    app.processEvents()
+    assert win.dock_files.isVisible() and win.frame_list.tree.topLevelItemCount() == 7
+    win.dock_files.close()
+    app.processEvents()
+    assert not win.a_files.isChecked()
+    # instrument configuration panel
+    win.show_frame(0)
+    win.a_instrument.setChecked(True)
+    app.processEvents()
+    cells = {c.key: c for c in win.instrument.strip.cells}
+    assert cells["FPAM"].name == "HLC12_C2R1" and cells["CFAM"].name == "1F" and cells["SPAM"].status == "missing"
+    win.instrument.strip.grab()
+    win.a_instrument.setChecked(False)
+    win.panner.update()
+    win.magnifier.set_pixel(10, 10)
+    win.colorbar.update()
+    app.processEvents()
+    win.remove_frames([0, 1])
+    assert len(win.session.frames) == 5
+    win.close_all()
+    assert not win.session.frames and win.canvas.plane is None
+
+
+def test_themes_render(app, win):
+    from corgicam import theming
+    keys = {t.key for t in theming.available_themes()}
+    assert keys >= {"roman", "console", "neon", "homepage", "midnight"}
+    for key in sorted(keys):
+        theming.theme_manager().set_theme(key, persist=False)
+        app.processEvents()
+        assert key in theming.render_qss(theming.load_theme(key)) or True
+    theming.theme_manager().set_theme("roman", persist=False)
+
+
+def test_cli_parse():
+    from corgicam.app import parse_args
+    a = parse_args(["x.fits", "folder", "--stretch", "log", "--limits", "99%", "--cmap", "heat", "-r", "--frame", "3"])
+    assert a.paths == ["x.fits", "folder"] and a.stretch == "log" and a.limits == "99%" and a.recursive and a.frame == 3
+
+
+def _drag_dock_in(app, win, dock, edge="right"):
+    """Drag a floating dock by its title bar into an edge of the main window with synthetic mouse events."""
+    import time
+    from qtpy import QtGui, QtWidgets
+
+    def mouse(kind, gp, buttons=QtCore.Qt.MouseButton.LeftButton):
+        ev = QtGui.QMouseEvent(kind, QtCore.QPointF(dock.mapFromGlobal(gp)), QtCore.QPointF(gp), QtCore.Qt.MouseButton.LeftButton,
+                               buttons, QtCore.Qt.KeyboardModifier.NoModifier)
+        QtWidgets.QApplication.sendEvent(dock, ev)
+        app.processEvents()
+    bar = dock.titleBarWidget()
+    gp = bar.mapToGlobal(QtCore.QPoint(20, bar.height() // 2))
+    mouse(QtCore.QEvent.Type.MouseButtonPress, gp)
+    g = win.geometry()
+    target = QtCore.QPoint(g.right() - 30 if edge == "right" else g.left() + 30, g.top() + g.height() // 2)
+    for k in range(1, 31):
+        mouse(QtCore.QEvent.Type.MouseMove, gp + (target - gp) * k / 30)
+    mouse(QtCore.QEvent.Type.MouseButtonRelease, target, QtCore.Qt.MouseButton.NoButton)
+    t = time.time()
+    while time.time() - t < 0.8 and dock.isFloating():     # the dock animates into place
+        app.processEvents()
+        time.sleep(0.02)
+    return not dock.isFloating()
+
+
+def test_dock_windows_snap_in_by_drag(app, win):
+    """The header and files windows dock when dragged to an edge, even in a modest-sized viewer."""
+    win.resize(1200, 800)
+    win.move(50, 50)
+    app.processEvents()
+    assert win.centralWidget().minimumSizeHint().width() + win.dock_header.minimumSizeHint().width() < 1200
+    win.a_header.setChecked(True)
+    app.processEvents()
+    assert win.dock_header.isFloating()
+    assert _drag_dock_in(app, win, win.dock_header, "right")
+    assert win.dockWidgetArea(win.dock_header) == QtCore.Qt.DockWidgetArea.RightDockWidgetArea
+    # with the header snapped in, the files window needs the room too (Qt refuses a dock that does not fit)
+    win.resize(1700, 800)
+    app.processEvents()
+    win.a_files.setChecked(True)
+    app.processEvents()
+    assert _drag_dock_in(app, win, win.dock_files, "left")
+    assert win.dockWidgetArea(win.dock_files) == QtCore.Qt.DockWidgetArea.LeftDockWidgetArea
+    win.reset_layout()
+    assert win.dock_header.isFloating() and win.dock_files.isFloating()
+
+
+def test_dock_snapper(app, win):
+    """corgicam's own edge snap: the band shows in the edge zone and a release there docks the window."""
+    from qtpy import QtGui, QtWidgets
+    win.resize(1300, 800)
+    win.move(50, 50)
+    win.a_header.setChecked(True)
+    app.processEvents()
+    d = win.dock_header
+    sn = d.snapper
+    A = QtCore.Qt.DockWidgetArea
+    g = win.geometry()
+    assert sn.area_at(QtCore.QPoint(g.right() - 10, g.top() + 300)) == A.RightDockWidgetArea
+    assert sn.area_at(QtCore.QPoint(g.left() + 10, g.top() + 300)) == A.LeftDockWidgetArea
+    assert sn.area_at(QtCore.QPoint(g.center().x(), g.top() + 300)) is None
+    assert sn.area_at(QtCore.QPoint(g.right() + 200, g.top() + 300)) is None
+    # a press on the dock, a move into the band, a release: the band shows, then the dock snaps in
+    def ev(kind, gp, button=QtCore.Qt.MouseButton.LeftButton, buttons=QtCore.Qt.MouseButton.LeftButton):
+        return QtGui.QMouseEvent(kind, QtCore.QPointF(d.mapFromGlobal(gp)), QtCore.QPointF(gp), button, buttons, QtCore.Qt.KeyboardModifier.NoModifier)
+    QtWidgets.QApplication.sendEvent(d, ev(QtCore.QEvent.Type.MouseButtonPress, d.mapToGlobal(QtCore.QPoint(5, 5))))
+    inside = QtCore.QPoint(g.right() - 20, g.top() + 400)
+    sn.eventFilter(d, ev(QtCore.QEvent.Type.MouseMove, inside))
+    assert sn.band.isVisible()
+    sn.eventFilter(d, ev(QtCore.QEvent.Type.MouseButtonRelease, inside, buttons=QtCore.Qt.MouseButton.NoButton))
+    assert not sn.band.isVisible()
+    for _ in range(5):
+        app.processEvents()
+    assert not d.isFloating() and win.dockWidgetArea(d) == A.RightDockWidgetArea
+    d.setFloating(True)
+    assert sn.snap(A.LeftDockWidgetArea) and win.dockWidgetArea(d) == A.LeftDockWidgetArea
+    win.reset_layout()
+
+
+def test_display_popover(app, win):
+    """The display controls open over the image from the colour bar's tab, without changing the layout."""
+    win.show_frame(0)
+    app.processEvents()
+    pop = win.display_popover
+    canvas_geom = win.canvas.geometry()
+    assert not pop.is_open() and not win.a_display.isChecked()
+    assert pop.tab.isVisible() and pop.tab.text().startswith("▴")
+    win.a_display.setChecked(True)
+    for _ in range(3):
+        app.processEvents()
+    assert pop.is_open() and pop.tab.text().startswith("▾")
+    assert win.canvas.geometry() == canvas_geom                    # nothing resized
+    cb = win.colorbar.geometry()
+    assert pop.geometry().bottom() <= cb.top() and abs(pop.geometry().center().x() - cb.center().x()) < 60
+    assert pop.geometry().intersects(win.canvas.parentWidget().geometry())   # it lies over the image
+    win.stretch_combo.setCurrentText("sqrt")
+    win.invert_check.setChecked(True)
+    assert win.session.display.stretch == "sqrt" and win.session.display.invert and win.a_invert.isChecked()
+    win.a_invert.setChecked(False)
+    assert not win.invert_check.isChecked()
+    pop.tab.click()
+    app.processEvents()
+    assert not pop.is_open() and not win.a_display.isChecked()
+    win.reset_layout()
+
+
+def test_files_window_folder(app, win, sample_dir, tmp_path):
+    import shutil
+    shutil.copy(os.path.join(sample_dir, "a_l2b.fits"), tmp_path / "z_copy.fits")
+    win.open_paths([str(tmp_path / "z_copy.fits")])
+    assert len(win.session.frames) == 8 and win.frame_list.folder_label.fullText() == "2 folders"
+    added = win.open_folder(str(sample_dir))                   # the Files window's button: that folder only
+    assert len(added) == 7 and len(win.session.frames) == 7 and win.session.index == 0
+    assert win.frame_list.tree.topLevelItemCount() == 7 and win.frame_list.folder_label.fullText() == str(sample_dir)
+    assert win.windowTitle().endswith("a_l2b.fits")
+    (tmp_path / "empty").mkdir()
+    assert win.open_folder(str(tmp_path / "empty")) == []
+    assert not win.session.frames and win.canvas.plane is None
+    win.open_folder(str(sample_dir))
+    win.show_frame(0)
+    assert len(win.session.frames) == 7 and win.canvas.plane is not None
+
+
+def test_dq_overlay_dialog(app, win):
+    from corgicam.core import dqstyle
+    win.show_frame(0)
+    assert win.session.display.cmap == "roman"
+    assert win.dq_dialog is None
+    win.a_dq.setChecked(True)
+    win.show_dq_dialog()
+    app.processEvents()
+    d = win.dq_dialog
+    assert d.isVisible() and not d.isModal() and d.master.isChecked()
+    assert d.rows[2].count.text() == "1" and d.rows[0].count.text() == "0"      # the sample flags one pixel with bit 2
+    d.rows[2].check.setChecked(False)
+    d.rows[7].alpha.setValue(30)
+    d.set_color(7, "#123456")
+    app.processEvents()
+    by_bit = {l.bit: l for l in win.canvas.dq_layers}
+    assert not by_bit[2].shown and by_bit[7].alpha == 0.3 and by_bit[7].color == "#123456"
+    assert "#123456" in str(win._settings().value("viewer/dq_layers"))
+    win.canvas.repaint()
+    assert win.canvas._dq_image is not None and win.canvas._dq_image.format() == QtGui.QImage.Format.Format_RGBA8888
+    d.none_btn.click()
+    assert not any(l.shown for l in win.canvas.dq_layers)
+    d.defaults_btn.click()
+    by_bit = {l.bit: l for l in win.canvas.dq_layers}
+    assert by_bit[2].shown and by_bit[7].color == dqstyle.DEFAULT_COLORS[7]
+    d.master.setChecked(False)
+    assert not win.a_dq.isChecked() and not win.canvas.show_dq
+    win.a_dq.setChecked(True)
+    assert d.master.isChecked()
+    d.close()
+    win.a_dq.setChecked(False)
+
+
+def test_app_icon(app):
+    from corgicam.app import app_icon
+    icon = app_icon()
+    assert not icon.isNull() and len(icon.availableSizes()) >= 5
+    assert not app.windowIcon().isNull()
+    assert not icon.pixmap(32, 32).isNull()

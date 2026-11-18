@@ -1,0 +1,57 @@
+# corgicam — notes for coding agents
+
+A PySide6 FITS viewer for Roman Coronagraph (corgidrp) data: DS9 + gpitv habits, corgidrp file
+layout, the same theme engine as `../corgidrp_gui` and `../corgisim_gui` (a copy, on purpose).
+
+## Hard rules
+- **Never import corgidrp** (nor modify `../corgidrp`). The viewer reads FITS with astropy only; the
+  Roman knowledge it needs (detector areas, DQ bits, CFAM filters, keyword list) is copied into
+  `corgicam/core/cgi.py`. After a corgidrp upgrade, compare those tables with
+  `corgidrp.detector.detector_areas` and `corgidrp.data.get_flag_to_bit_map()`.
+- Python for development and tests: `/opt/anaconda3/envs/corgidrp/bin/python` (PySide6, qtpy,
+  astropy, pytest). Qt code imports through `qtpy`. `corgicam/core/` stays Qt-free and unit-tested.
+- Speed is a requirement: opening files reads headers only (`core.session.Frame.summarise`), data
+  loads on first display, `Session.max_loaded` bounds memory, limits are cached per plane
+  (`Frame.limits`), the stretched index plane is cached (`ui.render.IndexCache`) and contrast/bias
+  only remap the LUT. Keep per-cursor-move work tiny (no array copies, no re-renders).
+- Never call a modal `exec()` from code a test can reach; dialogs use `show()`.
+- Ask before committing or pushing.
+- Shortcuts: never bind Ctrl+H (Cmd+H on macOS hides the application before Qt sees it); panel toggles use plain
+  letters (H header, L files, C crosshair, D DQ, I invert, R reference) like DS9.
+
+## Layout
+    corgicam/core/fitsio.py     load(path) -> FitsFile(layers: Layer[name, kind sci|err|dq|other, data 2D/3D, slice labels])
+    corgicam/core/stretch.py    limits(arr, mode), normalise(arr, lo, hi, stretch, contrast, bias), lut(name), inverse_stretch
+    corgicam/core/transform.py  ViewTransform: zoom/centre/rotation/flips; image<->screen; affine for QTransform
+    corgicam/core/stats.py      region_stats, box, row/col cuts, radial_profile, centroid, fmt
+    corgicam/core/cgi.py        DETECTOR_AREAS, DQ_BITS, FILTERS, facts(), star_location(), separation(), frame_kind()
+    corgicam/core/session.py    Frame (lazy file), Session (list, index, DisplaySettings, LRU)
+    corgicam/ui/canvas.py       ImageCanvas: paint through the transform, mouse/keys, overlays, box mode
+    corgicam/core/instrument.py train_cells(header, shape) -> the eight optical-train cells; summary(header, shape); tables from corgisim_gui
+    corgicam/core/dqstyle.py    DQLayer (bit, colour, alpha, shown) per corgidrp flag; compose(dq, layers) -> RGBA; to_list/from_list for settings
+    corgicam/ui/panels.py       ReadoutStrip (DS9 info strip above the image), Panner, Magnifier, ColorBar, CutsPanel/ProfilePlot, StatsPanel, FrameList
+    corgicam/ui/header_view.py  HeaderTable, HeaderPanel (HDU drop-down, filter, copy; tables built lazily)
+    corgicam/ui/dq_dialog.py    DQOverlayDialog: non-modal per-bit show/colour/opacity rows (Overlay > DQ overlay colours…)
+    corgicam/ui/instrument_panel.py  OpticalTrainStrip + InstrumentPanel (corgisim_gui's Setup View strip, from the header); ui/glyphs.py paints the elements
+    corgicam/ui/widgets/collapsible.py  CollapsibleSection (bottom sections that fold to their bar)
+    corgicam/ui/widgets/popover.py  Popover + PopoverTab: a panel floating over the image above an anchor (the display controls)
+    corgicam/ui/widgets/docks.py  DockTitleBar (Qt-drawn dock title) and DockSnapper (our own edge snap: Qt's drop
+                                  detection does not fire for a dragged floating dock on macOS; dock animations are off)
+    corgicam/ui/viewer_window.py  ViewerWindow: DS9 top row (panner, magnifier, Info with the file name on its bar), canvas, colour
+                                  bar, folding instrument section; Header, Files and Cuts are QDockWidgets that float by default and
+                                  snap to the edges (H / L / T); app.py: CLI
+    tools/render_windows.py     screenshots per theme; tests/conftest.py builds synthetic corgidrp-like files
+
+## Conventions
+- Pixel coordinates are 0-based (numpy `arr[y, x]`, corgidrp's STARLOCX/Y); the readout strip can show
+  FITS 1-based. Δx, Δy are from the star (STARLOCX/Y), or from a point set with `R` (`ViewerWindow.set_reference`). Image y points up on screen (ViewTransform flips it).
+- Themes: widget properties `role="section|panel|primary|readout|readout_key|readout_value|readout_block|readout_rule|tool_caption|tool_value|log|data|hint"`,
+  `QLabel[chip=...]`; the QSS template got `QSlider`, readout, toolbar caption, `section_bar`, `collapser`, `canvas_frame`,
+  `canvas_tools` and `readout_file` rules at its end.
+- The zoom (with rotation and flips) and the − + Fit 1:1 buttons are `ImageCanvas.tools` (`ZoomTools`, roles `canvas_tools`,
+  `canvas_tool_text`, `canvas_tool`), a translucent pill in the canvas's top-right corner; not in the toolbar.
+- Colour maps live in `core/stretch._ANCHORS`; "roman" (black, navy #00276b, light blue #70cbff, white) is first and the default.
+- The DQ overlay is per bit (`core/dqstyle.compose` -> `render.rgba_to_qimage`, cached in `ImageCanvas._dq_image`); the layer list
+  is saved as JSON under `viewer/dq_layers`.
+- Panels that are folded must stay cheap: `HeaderPanel` and `InstrumentPanel` store the file and refresh on `showEvent`.
+- Overlay colours come from the theme palette: star = action, crosshair/regions = secondary, box/DQ = warn.

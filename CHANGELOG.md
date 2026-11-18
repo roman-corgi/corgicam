@@ -1,0 +1,25 @@
+# Changelog
+
+## 0.1.0 - 2026-11-17
+First prototype: corgidrp-aware FITS loading (SCI/ERR/DQ/extra layers, KL/Stokes/wavelength cubes),
+DS9-style scaling, colour maps, contrast/bias, zoom/pan/rotate/flip, panner, magnifier, colour bar,
+header browser, blink, PNG export; gpitv-style cuts, radial profile, histogram, box statistics;
+Roman readout (ERR, DQ flags, separation in mas and λ/D, detector regions, header facts); lazy file
+list with LRU cache; five themes; xpra remote recipe; 20 offscreen tests.
+- Layout reworked after the first look: DS9's top row (panner, magnifier, readout with x, y, Δx, Δy from the star or a
+  point set with `R`, value, ERR, DQ, r, PA, WCS, zoom), display limits beside the colour bar, the header browser and
+  the file list as windows of their own that snap to the viewer's edges (HDU drop-down in the header), the
+  cuts/statistics section and a corgisim_gui-style instrument configuration strip folding at the bottom; sibling-GUI
+  panel styling.
+- Scale, limits, colour map and invert live in a popover that opens from a tab at the centre of the colour bar and
+  floats over the image (`S`).
+- Design pass on the top of the window: the readout is three aligned blocks (identity and sky; cursor x, y, value,
+  ERR, DQ; Δx, Δy, r, PA from the reference) with muted right-aligned keys and fixed data columns; the toolbar lost
+  the ◀ ▶ and Display buttons and got a captioned Layer group with a slice group (axis, slider, "KL 4 · 2/3") for
+  cubes; the zoom, rotation and flips are a badge in the image's top-right corner instead of a toolbar label.
+- The readout section is "Info" with the file name on its title bar; the zoom readout and the − + Fit 1:1 buttons
+  float in the image's top-right corner (gone from the toolbar); Cuts and statistics is a third dock window (`T`)
+  like Header and Files; the Files window got Open folder… (shows that folder only) and Add files… buttons.
+- "roman" colour map (black, Roman navy, Roman light blue, white) and it is the default.
+- DQ overlay per flag bit: Overlay > "DQ overlay colours…" chooses, for each corgidrp flag, whether it is drawn, its
+  colour and its opacity, with pixel counts for the current frame; remembered between runs (`core/dqstyle.py`).

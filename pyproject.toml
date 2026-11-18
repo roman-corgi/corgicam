@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "corgicam"
+version = "0.1.0"
+description = "A FITS viewer for Roman Coronagraph (corgidrp) data, in the spirit of DS9 and gpitv"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "BSD-3-Clause"}
+authors = [{name = "Max Millar-Blanchaer"}]
+dependencies = [
+    "PySide6>=6.6",
+    "qtpy>=2.4",
+    "jinja2>=3.1",
+    "astropy>=5",
+    "numpy",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+corgicam = "corgicam.app:main"
+
+[tool.setuptools.packages.find]
+include = ["corgicam*"]
+
+[tool.setuptools.package-data]
+corgicam = ["themes/*.toml", "themes/*.j2", "fonts/*.ttf", "fonts/*.otf", "fonts/LICENSE*", "fonts/README.md",
+            "icons/*.png", "icons/*.ico", "icons/*.icns", "icons/*.desktop", "icons/png/*.png"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning", "ignore::UserWarning"]

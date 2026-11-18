@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=corgicam
+Comment=FITS viewer for Roman Coronagraph (corgidrp) data
+Exec=corgicam %F
+Icon=corgicam
+Terminal=false
+Categories=Science;Astronomy;Graphics;Viewer;
+MimeType=image/fits;application/fits;

@@ -1,0 +1,235 @@
+"""FITS loading, corgidrp-aware and Qt-free.
+
+A corgidrp product is a primary HDU with no data, the image in extension 1, an
+``ERR`` extension with a leading error-term axis, a ``DQ`` extension of bit
+flags and optional extra image extensions (``KL_THRU``, ``CT_THRU``, ``PTC``,
+...). Plain FITS files (data in the primary HDU) load as a single SCI layer.
+Every image HDU becomes a :class:`Layer`; cubes keep their first axis as the
+slice axis with labels worked out from the headers (KL modes, Stokes
+parameters, wavelengths).
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+
+import numpy as np
+from astropy.io import fits
+
+KINDS = ("sci", "err", "dq", "other")
+STOKES_LABELS = ("I", "Q", "U", "V")
+
+
+@dataclass
+class Layer:
+    """One image extension: a 2D plane or a 3D cube (slices first)."""
+
+    name: str
+    kind: str
+    data: np.ndarray
+    header: fits.Header
+    hdu_index: int
+    slice_axis: str = ""
+    slice_labels: list[str] = field(default_factory=list)
+
+    @property
+    def is_cube(self) -> bool:
+        return self.data.ndim == 3
+
+    @property
+    def n_slices(self) -> int:
+        return int(self.data.shape[0]) if self.is_cube else 1
+
+    @property
+    def shape2d(self) -> tuple[int, int]:
+        return (int(self.data.shape[-2]), int(self.data.shape[-1]))
+
+    def plane(self, index: int = 0) -> np.ndarray:
+        if self.is_cube:
+            return self.data[max(0, min(index, self.n_slices - 1))]
+        return self.data
+
+    def slice_label(self, index: int) -> str:
+        if 0 <= index < len(self.slice_labels):
+            return self.slice_labels[index]
+        return str(index)
+
+    def describe(self) -> str:
+        shape = "x".join(str(s) for s in self.data.shape[::-1])
+        return f"{self.name} {shape} {self.data.dtype.name}"
+
+
+@dataclass
+class FitsFile:
+    """A loaded file: primary header plus one layer per image HDU."""
+
+    path: str
+    pri_header: fits.Header
+    layers: list[Layer]
+
+    @property
+    def name(self) -> str:
+        return os.path.basename(self.path)
+
+    def layer(self, kind_or_name: str) -> Layer | None:
+        for lay in self.layers:
+            if lay.kind == kind_or_name or lay.name == kind_or_name:
+                return lay
+        return None
+
+    @property
+    def sci(self) -> Layer:
+        return self.layer("sci") or self.layers[0]
+
+    @property
+    def err(self) -> Layer | None:
+        return self.layer("err")
+
+    @property
+    def dq(self) -> Layer | None:
+        return self.layer("dq")
+
+    @property
+    def ext_header(self) -> fits.Header:
+        return self.sci.header
+
+    @property
+    def header(self) -> fits.Header:
+        """Primary and image-extension keywords merged (the extension wins)."""
+        merged = fits.Header()
+        for hdr in (self.pri_header, self.sci.header):
+            for card in hdr.cards:
+                if card.keyword in ("COMMENT", "HISTORY", ""):
+                    continue
+                try:
+                    merged[card.keyword] = (card.value, card.comment)
+                except Exception:  # noqa: BLE001 - a malformed card must not sink the file
+                    continue
+        return merged
+
+    def headers(self) -> list[tuple[str, fits.Header]]:
+        """(title, header) pairs for a header viewer: PRIMARY first, then every layer."""
+        out = [("PRIMARY", self.pri_header)]
+        for lay in self.layers:
+            if lay.hdu_index == 0:
+                continue
+            out.append((lay.name, lay.header))
+        return out
+
+    def history(self) -> list[str]:
+        lines: list[str] = []
+        for hdr in (self.pri_header, self.sci.header):
+            if "HISTORY" in hdr:
+                lines.extend(str(h) for h in hdr["HISTORY"])
+        return lines
+
+
+# ----------------------------------------------------------------------------- loading
+def _as_image(arr: np.ndarray, kind: str) -> np.ndarray:
+    """Native-endian array with 2 or 3 axes (leading size-1 axes squeezed away)."""
+    a = np.asarray(arr)
+    if kind == "dq":
+        if not np.issubdtype(a.dtype, np.integer):
+            a = np.nan_to_num(a).astype(np.int64)
+        elif a.dtype.byteorder not in ("=", "|"):
+            a = a.astype(a.dtype.newbyteorder("="))
+    else:
+        a = a.astype(np.float64, copy=False)
+    if a.ndim == 0:
+        a = a.reshape(1, 1)
+    elif a.ndim == 1:
+        a = a.reshape(1, -1)
+    while a.ndim > 2 and a.shape[0] == 1:
+        a = a[0]
+    if a.ndim > 3:
+        a = a.reshape(-1, a.shape[-2], a.shape[-1])
+    return np.ascontiguousarray(a)
+
+
+def _wavelength_labels(hdr: fits.Header, n: int) -> list[str] | None:
+    try:
+        crval = float(hdr["CRVAL3"])
+        cdelt = float(hdr.get("CDELT3", hdr.get("CD3_3", 0.0)))
+        crpix = float(hdr.get("CRPIX3", 1.0))
+    except (KeyError, TypeError, ValueError):
+        return None
+    unit = str(hdr.get("CUNIT3", "")).strip()
+    vals = crval + (np.arange(n) + 1 - crpix) * cdelt
+    if unit.lower() in ("m", "meter", "metre"):
+        vals, unit = vals * 1e9, "nm"
+    elif unit.lower() in ("um", "micron", "micrometer"):
+        vals, unit = vals * 1e3, "nm"
+    return [f"{v:.1f} {unit}".strip() for v in vals]
+
+
+def slice_info(hdr: fits.Header, n: int, kind: str = "sci") -> tuple[str, list[str]]:
+    """What a cube's first axis means and a label per slice."""
+    ctype3 = str(hdr.get("CTYPE3", "")).strip().upper()
+    kl_keys = [k for k in hdr if k.startswith("KLMODE") and k[6:].isdigit()]
+    if ctype3 == "KLMODES" or kl_keys:
+        labels = []
+        for i in range(n):
+            v = hdr.get(f"KLMODE{i}", "")
+            labels.append(f"KL {v}" if v not in ("", None) else f"KL slice {i}")
+        return ("KL modes", labels)
+    if ctype3 == "STOKES":
+        return ("Stokes", [STOKES_LABELS[i] if i < 4 else str(i) for i in range(n)])
+    if ctype3 in ("WAVE", "AWAV", "WAVELEN", "WAVELENGTH"):
+        labels = _wavelength_labels(hdr, n)
+        if labels:
+            return ("wavelength", labels)
+    if kind == "err":
+        return ("error term", [f"term {i}" for i in range(n)])
+    return ("slice", [str(i) for i in range(n)])
+
+
+def load(path: str, memmap: bool = False) -> FitsFile:
+    """Load every image HDU of ``path`` into layers."""
+    with fits.open(path, memmap=memmap, ignore_missing_simple=True, ignore_missing_end=True) as hdul:
+        pri = hdul[0].header.copy()
+        image_hdus = []
+        for i, hdu in enumerate(hdul):
+            if not isinstance(hdu, (fits.PrimaryHDU, fits.ImageHDU, fits.CompImageHDU)):
+                continue
+            try:
+                if hdu.data is None or hdu.data.size == 0:
+                    continue
+            except Exception:  # noqa: BLE001 - unreadable data section
+                continue
+            image_hdus.append((i, hdu))
+        if not image_hdus:
+            raise ValueError(f"{os.path.basename(path)}: no image data in any HDU")
+        sci_index = image_hdus[0][0]
+        layers: list[Layer] = []
+        for i, hdu in image_hdus:
+            ext = str(hdu.name or "").strip().upper()
+            if i == sci_index:
+                kind, name = "sci", ("SCI" if ext in ("", "PRIMARY") else ext)
+            elif ext == "ERR":
+                kind, name = "err", "ERR"
+            elif ext == "DQ":
+                kind, name = "dq", "DQ"
+            else:
+                kind, name = "other", (ext or f"HDU{i}")
+            data = _as_image(hdu.data, kind)
+            layer = Layer(name=name, kind=kind, data=data, header=hdu.header.copy(), hdu_index=i)
+            if layer.is_cube:
+                src = hdu.header if ("CTYPE3" in hdu.header or kind == "sci") else hdul[sci_index].header
+                layer.slice_axis, layer.slice_labels = slice_info(src, layer.n_slices, kind)
+            layers.append(layer)
+    sci = layers[0]
+    for lay in layers[1:]:
+        if lay.kind in ("err", "dq") and lay.is_cube and sci.is_cube and lay.n_slices == sci.n_slices:
+            lay.slice_axis, lay.slice_labels = sci.slice_axis, list(sci.slice_labels)
+    return FitsFile(path=os.path.abspath(path), pri_header=pri, layers=layers)
+
+
+def load_many(paths: list[str]) -> tuple[list[FitsFile], list[tuple[str, str]]]:
+    """Load several files; returns (files, [(path, error message), ...])."""
+    files, errors = [], []
+    for p in paths:
+        try:
+            files.append(load(p))
+        except Exception as exc:  # noqa: BLE001
+            errors.append((p, f"{type(exc).__name__}: {exc}"))
+    return files, errors

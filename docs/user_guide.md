@@ -1,0 +1,108 @@
+# corgicam user guide
+
+## Opening files
+`corgicam a.fits b.fits folder/` opens files and every FITS file in a folder (`-r` recurses). In the
+app: File > Open files / Open folder (which shows that folder only), Open recent, the buttons in the
+Files window, or drop files and folders onto the window. Adding
+files only reads headers, so a folder of a thousand frames lists instantly; a file is read when you
+show it, and the last dozen stay in memory.
+
+The **Files** window (`L`, the Files button, or Panels > Files window) lists name, level, mode,
+filter, DPAM, exposure and shape. Type in the filter box to narrow the list (next/previous then step
+through the visible files only). Delete removes selected files from the list; File > Close all empties
+it. The status bar always shows where you are in the list (4/62) and how many files are in memory.
+
+## Layers and cubes
+The toolbar's **Layer** box switches between the file's image extensions: SCI, ERR, DQ and any extra
+image HDU (KL_THRU, CT_THRU, PTC...). For cubes a slice group appears next to it: the axis name, a
+slider and the current slice with its position ("KL 4 · 2/3"); the readout's Layer row repeats it.
+Slices are KL modes (`KLMODEi`), Stokes I/Q/U/V (`CTYPE3 = STOKES`), wavelengths (`CTYPE3 = WAVE`) or
+plain indices; `.` and `,` step through them. ERR cubes carry the SCI labels; a 2D ERR with several
+error terms shows them as "term i".
+
+## Scale and colour
+Click the small **display** tab at the centre of the colour bar (or press `S`, or Panels > Display
+controls) and a panel opens over the image, without moving anything else, with:
+**Scale** (stretch): linear, log, sqrt, squared, asinh, sinh, histeq (DS9's definitions).
+**Limits**: minmax, zscale, 99.5/99/98/95/90 % (symmetric cuts), user (type lo and hi in the two
+fields beside the colour bar and press Enter). **Map**: roman (the default: black, Roman navy, Roman light
+blue, white), grey, inferno, viridis, magma, cividis, heat, cool, rainbow, bb, a, sls, ink (white to
+navy), coolwarm, theme; **Invert** flips it. Right-drag
+on the image changes contrast (up/down) and bias (left/right) like DS9; the panel's Reset button
+(or Color > Reset contrast and bias) undoes it. The Scale and Color menus offer the same choices.
+Scale, limits and colours are shared by all files, so flipping through a sequence compares like
+with like.
+
+## Zoom and orientation
+Wheel zooms about the cursor; `+`/`-` step through DS9's zoom levels (also the − and + buttons in
+the image's top-right corner, beside Fit, 1:1 and the zoom readout);
+`0` or Fit fits, `1` or 1:1 is one screen pixel per image pixel; arrows pan; double-click centres on
+a point; the **Panner** shows the whole image with the visible area outlined (click or drag it). The
+current zoom is written in the top-right corner of the image ("10.8×"), with "rot 90°" and "flip X" /
+"flip Y" when the orientation is changed under Zoom > Rotate / Flip; Centre on star jumps to
+`STARLOCX/Y`. Overlay > "Keep zoom and pan across files" (on by default) keeps the view when the
+next file has the same shape.
+
+## Info
+The top row is DS9's: the **Panner** (whole image, visible area outlined; click or drag it), the
+**Magnifier** (pixels around the cursor; `C` toggles a crosshair) and **Info**, three blocks of
+key/value rows with the file name on its title bar (long names are elided in the middle; the full
+path is the tooltip). The first block identifies what is shown: object (level, mode, filter, mask,
+target), layer (with the cube slice) and RA/Dec when the header has a celestial WCS. The second is
+the cursor: X, Y (0-based, numpy `arr[y, x]`; Overlay > FITS 1-based to switch), the value, ERR and
+DQ (value and decoded corgidrp flags) under it. The third measures from the reference point: Δx, Δy
+in pixels, r in pixels, mas (from `PLTSCALE`, default 21.8 mas/px) and λ/D (from the CFAM filter),
+the position angle, and what the reference is: the star (`STARLOCX/Y`), a point set with `R` at the
+cursor (Shift+R goes back to the star), or the image centre when there is no star.
+
+## Header window
+`H`, the Header button or Panels > Header window opens the header browser as a window of its own
+next to the viewer. Its drop-down picks the HDU (Primary, SCI, ERR, DQ, ...), the filter box narrows
+the rows, Copy puts the header on the clipboard. Drag the window by its title bar to the left or right
+edge of the viewer: an outline shows where it will land, and releasing there snaps it in as a side panel; drag it out again (or double-click its title) to
+float it. The Files window behaves the same way. Snapping needs room: if the viewer is too narrow to hold
+the window beside the image, Qt leaves it floating, so widen the viewer first. The display limits sit left and right of the colour
+bar under the image (editable when Limits is "user").
+
+## Instrument configuration
+The **Instrument configuration** section at the bottom (Ctrl+I, or the Instrument button) draws
+the optical train as in corgisim_gui's Setup View - DM1/DM2, SPAM, FPAM, LSAM, FSAM, CFAM, DPAM,
+EXCAM - from the `*NAME` mechanism keywords, with the coronagraph mode and its dark hole, the filter
+and λ/D, the field stop or slit, the DPAM element, exposure, gain and photon counting beside it. A
+cell shows "?" when the header lacks that keyword. Hover a cell for the keyword behind it.
+
+## Overlays
+Star marker at `STARLOCX/Y` (or CRPIX for L3+ products), detector regions on full 1200x2200 /
+2200x2200 frames (image area, prescan, parallel and serial overscan), crosshair (`C`), and the
+**DQ overlay** (`D`): every flagged pixel painted in the colour of its flag. Overlay > "DQ overlay
+colours…" opens a small window with one row per corgidrp flag bit (bad pixel, replaced value, hot
+pixel, saturated, non-linear, cosmic ray, too bright for photon counting, …, plus "other flags" for
+bits the table does not name): a checkbox to draw it, its colour (click the swatch), its opacity,
+and how many pixels of the current frame carry it. A pixel with several flags shows its highest
+bit. The choices are remembered; Defaults restores the standard colours at 60 %.
+
+## Cuts and statistics
+**Cuts and statistics** is a window like the header's (`T`, the Cuts button, Panels menu; drawing
+a box opens it): it floats next to the viewer and snaps to its left or right edge. The drop-down
+picks row cut and column cut (following the cursor; tick "freeze" and click on the image to place
+them), radial profile (azimuthal mean about the star or the image centre) or histogram within the
+display limits; "log y" for a log axis. **Statistics** below the plot: choose the Box tool in the
+toolbar and drag a rectangle (Esc clears it) for n, min, max, mean, median, std, sum, MAD and the
+intensity centroid; without a box the whole plane is summarised.
+
+## Sequences
+Space / backspace (also PgDn / PgUp, `]` / `[`, Ctrl+Right / Ctrl+Left) step through the files; Frame >
+Blink (Ctrl+B) cycles automatically every half second. File > Export view as PNG saves what the canvas
+shows.
+
+## Panels and themes
+The Panels menu toggles the Header, Files and Cuts windows, the Panner and Magnifier, the
+display popover and the instrument strip; what is open, and where the windows are (floating or
+snapped in), is remembered (Panels > Reset layout floats the windows and folds the sections). The
+**Files** window lists the opened files with their level, mode, filter, DPAM, exposure and shape:
+**Open folder…** replaces the list with that folder's FITS files (the folder is shown beside the
+button), **Add files…** adds to it, the filter box narrows it, Delete removes rows. Theme menu
+switches the style; user themes go in `~/.corgicam/themes/*.toml`.
+
+## Remote
+Run corgicam on the machine with the data and see it on your laptop: [remote_xpra.md](remote_xpra.md).
