@@ -171,9 +171,9 @@ class ReadoutStrip(QtWidgets.QFrame):
         self.setMinimumWidth(320)
         self.one_based = False
         self.reference: tuple[float, float] | None = None     # None: the star (or the image centre)
-        self.fields["x"].value.setToolTip("0-based numpy coordinates (arr[y, x]); Overlay > FITS 1-based to switch")
+        self.fields["x"].value.setToolTip("0-based numpy coordinates (arr[y, x]); the Overlay panel's 1-based toggle switches")
         self.fields["y"].value.setToolTip(self.fields["x"].value.toolTip())
-        self.fields["dx"].value.setToolTip("offset from the reference point in pixels (R sets it at the cursor, Overlay menu resets it)")
+        self.fields["dx"].value.setToolTip("offset from the reference point in pixels (R sets it at the cursor; the Overlay panel's 'Δ from the star' button resets it)")
         self.fields["dy"].value.setToolTip(self.fields["dx"].value.toolTip())
         self.fields["pa"].value.setToolTip("position angle from +y toward -x (east of north when north is up)")
         self.fields["ref"].key.setToolTip("Δx, Δy, r and PA are measured from this point")

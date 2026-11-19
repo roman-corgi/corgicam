@@ -1,6 +1,6 @@
 """The DQ overlay window: per corgidrp flag bit, whether it is drawn, in which colour and how opaque.
 
-Opened from Overlay > "DQ overlay colours…". Non-modal (``show()``), a tool window of the viewer;
+Opened from the Overlay panel's "DQ colours…" button. Non-modal (``show()``), a tool window of the viewer;
 ``changed`` carries the new layer list (the viewer gives it to the canvas and saves it), ``master`` is the
 "show the overlay" checkbox the viewer ties to its D action, and ``set_counts`` fills the pixels column
 for the current frame.

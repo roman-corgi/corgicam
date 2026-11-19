@@ -793,3 +793,23 @@ def test_working_angle_overlay(app, win):
     c.grab()                                                         # the bowtie
     win.a_working.setChecked(False)
     assert cv.WORKING_RED.red() > cv.WORKING_RED.blue() and cv.WORKING_BLUE.blue() > cv.WORKING_BLUE.red()
+
+
+def test_menus_are_few_and_shortcuts_survive(app, win):
+    titles = [a.text().replace("&", "") for a in win.menuBar().actions()]
+    assert titles == ["File", "Frame", "View", "Theme", "Help"]
+    view = [a for a in win.menuBar().actions() if a.text() == "&View"][0].menu()
+    subs = [a.text() for a in view.actions() if a.menu() is not None]
+    assert subs == ["Lock across panes", "Panels"]
+    assert win.a_header in win.panels_menu.actions() and win.a_zoom_in in view.actions() and win.a_lock in view.actions()
+    for a in (win.a_invert, win.a_crosshair, win.a_dq, win.a_working, win.a_ref_here, win.a_onebased):
+        assert a in win.actions()                                    # no menu, but still on the window: the shortcut works
+    win.set_pane_count(1)
+    win.show_frame(0)
+    app.processEvents()
+    was = win.a_invert.isChecked()
+    QtTest.QTest.keyClick(win.canvas, QtCore.Qt.Key.Key_I)
+    app.processEvents()
+    assert win.a_invert.isChecked() != was
+    QtTest.QTest.keyClick(win.canvas, QtCore.Qt.Key.Key_I)
+    assert win.stretch_group.checkedAction().data() == win.session.display.stretch

@@ -41,6 +41,9 @@ list with LRU cache; five themes; xpra remote recipe; 20 offscreen tests.
   `core/recipes.py`, `ui/recipe_window.py`.
 - Every launch opens with every panel folded or hidden (the top row included); the window size, dock placement, overlay
   choices and locks are still remembered. Panels > Reset layout gives that layout.
+- The menu bar is File, Frame, View, Theme and Help: the Zoom items and the panel toggles moved under View, and the Scale,
+  Color, Overlay and Panels menus are gone (the Display and Overlay popovers, the toolbar and the section bars drive those;
+  every shortcut still works).
 - The star position falls back to the acquisition keywords `EACQ_COL/ROW` when `STARLOCX/Y` are absent (-999 = unset).
 - An IWA/OWA overlay (`W`, Overlay popover): the coronagraph's working angles about the star as circles, or bowtie wedges
   for the SPC spectroscopy masks; red on Band 1, blue on Band 4; `core/instrument.dark_hole_pixels`.

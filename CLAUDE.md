@@ -78,6 +78,9 @@ layout, the same theme engine as `../corgidrp_gui` and `../corgisim_gui` (a copy
 - Tool windows (DQ colours, Recipe) are created on first use, kept on the ViewerWindow (`dq_dialog`, `recipe_window`) and
   refreshed from `show_frame` only while visible; the Recipe window recolours in `theme_changed` (its colours are inline HTML).
 - The instrument strip sits in a `QScrollArea` (`InstrumentPanel.scroll`) at its full width: a narrow window scrolls it sideways.
+- Menus are File, Frame, View (zoom, orientation, panes, locks, a Panels submenu), Theme, Help. Scale/colour/overlay actions are
+  not in any menu: `_build_menus` adds them to the window with `addActions` so their shortcuts work; the Display popover's
+  radio groups (`stretch_group` etc.) are built with `_radio_menu(None, ...)`.
 - Panels that are folded must stay cheap: `HeaderPanel` and `InstrumentPanel` store the file and refresh on `showEvent`.
 - Overlay colours come from the theme palette: star = action, crosshair/regions = secondary, box/DQ/aperture = warn, fit ellipse = action.
 - The IWA/OWA overlay is `ImageCanvas.working` (from `instrument.dark_hole_pixels(header, star)`, set in `ViewPane.present`),

@@ -7,7 +7,7 @@ Files window, or drop files and folders onto the window. Adding
 files only reads headers, so a folder of a thousand frames lists instantly; a file is read when you
 show it, and the last dozen stay in memory.
 
-The **Files** window (`L`, the Files button, or Panels > Files window) lists name, level, mode,
+The **Files** window (`L`, the Files button, or View > Panels) lists name, level, mode,
 filter, DPAM, exposure and shape. Type in the filter box to narrow the list (next/previous then step
 through the visible files only). Delete removes selected files from the list; File > Close all empties
 it. The status bar always shows where you are in the list (4/62) and how many files are in memory.
@@ -25,7 +25,7 @@ plain indices; `.` and `,` step through them. ERR cubes carry the SCI labels; a 
 error terms shows them as "term i".
 
 ## Scale and colour
-Click the small **display** tab at the centre of the colour bar (or press `S`, or Panels > Display
+Click the small **display** tab at the centre of the colour bar (or press `S`, or View > Panels > Display
 controls) and a panel opens over the image, without moving anything else, with:
 **Scale** (stretch): linear, log, sqrt, squared, asinh, sinh, histeq (DS9's definitions).
 **Limits**: minmax, zscale, 99.99/99.9/99.5/99/98/95/90 % (symmetric cuts), user. The two boxes beside the
@@ -38,7 +38,7 @@ rainbow, bb, a, sls, ink (white to navy), coolwarm, theme; **Invert** flips it. 
 1 (1F, 1A, 1B, 1C) and the spectroscopy bands get the blue roman2 and Band 4 (4F, 4A, 4B, 4C) the
 red roman4, read from `CFAMNAME`; a file without a filter is blue. The default scale is linear. Right-drag
 on the image changes contrast (up/down) and bias (left/right) like DS9; the panel's Reset button
-(or Color > Reset contrast and bias) undoes it. The Scale and Color menus offer the same choices.
+undoes it. There are no Scale or Color menus: the popover is the one place for these.
 Scale, limits and colours are shared by all files, so flipping through a sequence compares like
 with like.
 
@@ -48,26 +48,26 @@ the image's top-right corner, beside Fit, 1:1 and the zoom readout);
 `0` or Fit fits, `1` or 1:1 is one screen pixel per image pixel; arrows pan; double-click centres on
 a point; the **Panner** shows the whole image with the visible area outlined (click or drag it). The
 current zoom is written in the top-right corner of the image ("10.8×"), with "rot 90°" and "flip X" /
-"flip Y" when the orientation is changed under Zoom > Rotate / Flip; Centre on star jumps to
-`STARLOCX/Y`. Overlay > "Keep zoom and pan across files" (on by default) keeps the view when the
+"flip Y" when the orientation is changed under View > Rotate / Flip; Centre on star jumps to
+`STARLOCX/Y`. View > "Keep zoom and pan across files" (on by default) keeps the view when the
 next file has the same shape.
 
 ## Info
 The top row is DS9's, and it folds upward like the bottom sections (click its bar, Ctrl+P, or
-Panels menu). A first run starts with it folded, like every other panel, so the window is the image alone; folded, the cursor readout (X, Y, value, ERR, DQ, Δ, r, PA) floats on the image under
+View > Panels). A first run starts with it folded, like every other panel, so the window is the image alone; folded, the cursor readout (X, Y, value, ERR, DQ, Δ, r, PA) floats on the image under
 the mouse instead. Open, it holds the **Panner** (whole image, visible area outlined; click or drag it), the
 **Magnifier** (pixels around the cursor; `C` toggles a crosshair) and **Info**, three blocks of
 key/value rows with the file name on its title bar (long names are elided in the middle; the full
 path is the tooltip). The first block identifies what is shown: object (level, mode, filter, mask,
 target), layer (with the cube slice) and RA/Dec when the header has a celestial WCS. The second is
-the cursor: X, Y (0-based, numpy `arr[y, x]`; Overlay > FITS 1-based to switch), the value, ERR and
+the cursor: X, Y (0-based, numpy `arr[y, x]`; the Overlay panel's 1-based toggle switches), the value, ERR and
 DQ (value and decoded corgidrp flags) under it. The third measures from the reference point: Δx, Δy
 in pixels, r in pixels, mas (from `PLTSCALE`, default 21.8 mas/px) and λ/D (from the CFAM filter),
 the position angle, and what the reference is: the star (`STARLOCX/Y`, or `EACQ_COL/ROW` without them), a point set with `R` at the
 cursor (Shift+R goes back to the star), or the image centre when there is no star.
 
 ## Header window
-`H`, the Header button or Panels > Header window opens the header browser as a window of its own
+`H`, the Header button or View > Panels > Header window opens the header browser as a window of its own
 next to the viewer. Its drop-down picks the HDU (Primary, SCI, ERR, DQ, ...), the filter box narrows
 the rows, Copy puts the header on the clipboard. Drag the window by its title bar to the left or right
 edge of the viewer: an outline shows where it will land, and releasing there snaps it in as a side panel; drag it out again (or double-click its title) to
@@ -76,7 +76,7 @@ the window beside the image, Qt leaves it floating, so widen the viewer first. T
 bar under the image (editable when Limits is "user").
 
 ## Recipe window
-`J`, the Recipe button or Panels > Recipe window opens the corgidrp recipe(s) recorded in the file's
+`J`, the Recipe button or View > Panels > Recipe window opens the corgidrp recipe(s) recorded in the file's
 header in a window of its own (it does not snap). corgidrp's walker stores the recipe it ran as JSON in
 the `RECIPE` keyword of the image extension, and a chain of recipes as `RECIPE`, `RECIPE2`, ... with
 `NRECIPES`; the window shows one tab per recipe (oldest first) with the recipe's name, step and input
@@ -118,7 +118,8 @@ remembered.
 ## Overlays
 Click the **Overlay** tab beside the Display one at the centre of the colour bar (or press `O`)
 for a panel of toggle buttons: Crosshair, Star, Regions, DQ, Sky N/E, Detector X/Y, Readout (the cursor readout that floats on the image while the top row is folded) and 1-based,
-plus buttons for the DQ colours window and the Δ reference. The Overlay menu has the same items.
+plus buttons for the DQ colours window and the Δ reference. There is no Overlay menu: this panel is the one place for the overlays
+(the shortcuts C, D, W, R, O still work without it).
 
 Star marker at `STARLOCX/Y` (else the acquisition position `EACQ_COL/ROW`, else CRPIX for L3+ products), detector regions on full 1200x2200 /
 2200x2200 frames (image area, prescan, parallel and serial overscan), crosshair (`C`), and the
@@ -135,7 +136,7 @@ outer working angles about the star: circles for the HLC and SPC wide-FOV masks,
 spectroscopy masks (about the dispersion axis, or across it for the rotated ones), labelled in λ/D. The radii come
 from the FPAM mask (IWA and OWA in λ/D), the filter (λ/D in mas) and the plate scale. They are red on the blue
 Band 1 map and blue on the red Band 4 map. Both roses follow the view's rotation and flips, and their letters are buttons: click N, E, X or Y to rotate
-the view so that axis points straight up (any angle, not only multiples of 90°; Zoom > Reset orientation undoes it). Overlay > "DQ overlay
+the view so that axis points straight up (any angle, not only multiples of 90°; View > Reset orientation undoes it). The Overlay panel's "DQ
 colours…" opens a small window with one row per corgidrp flag bit (bad pixel, replaced value, hot
 pixel, saturated, non-linear, cosmic ray, too bright for photon counting, …, plus "other flags" for
 bits the table does not name): a checkbox to draw it, its colour (click the swatch), its opacity,
@@ -143,7 +144,7 @@ and how many pixels of the current frame carry it. A pixel with several flags sh
 bit. The choices are remembered; Defaults restores the standard colours at 60 %.
 
 ## Cuts and statistics
-**Cuts and statistics** is a window like the header's (`T`, the Cuts button, Panels menu; drawing
+**Cuts and statistics** is a window like the header's (`T`, the Cuts button, View > Panels; drawing
 a box opens it on the histogram, which covers the box while there is one): it floats next to the viewer and snaps to its left or right edge. The drop-down
 picks row cut and column cut (following the cursor; tick "freeze" and click on the image to place
 them), radial profile (azimuthal mean about the star or the image centre) or histogram within the
@@ -165,10 +166,10 @@ Blink (Ctrl+B) cycles automatically every half second. File > Export view as PNG
 shows.
 
 ## Panels and themes
-The Panels menu toggles the Header, Files and Cuts windows, the Panner and Magnifier, the
+View > Panels toggles the Header, Recipe, Files and Cuts windows, the Panner and Magnifier, the
 display popover and the instrument strip. Every launch starts clean, with all of them closed; the window's
 size, where the windows go (floating or snapped in), the overlay choices and the locks are remembered
-(Panels > Reset layout closes everything again and floats the windows). The
+(View > Panels > Reset layout closes everything again and floats the windows). The
 **Files** window lists the opened files with their level, mode, filter, DPAM, exposure and shape:
 **Open folder…** replaces the list with that folder's FITS files (the folder is shown beside the
 button), **Add files…** adds to it (both dialogs start in the folder you last opened, or the folder of the last file, remembered

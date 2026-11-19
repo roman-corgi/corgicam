@@ -8,7 +8,7 @@ Layout (DS9's arrangement in the sibling GUIs' style)::
     ▸ Instrument configuration       (folded by default)
 
 The header browser, the file list and cuts + statistics are dock windows: they open floating next to the
-main window and snap to its left or right edge when dragged there (Panels menu, H / L / T; not Ctrl+H, which
+main window and snap to its left or right edge when dragged there (View > Panels, H / L / T; not Ctrl+H, which
 macOS takes to hide the app).
 """
 from __future__ import annotations
@@ -53,7 +53,7 @@ HELP_TEXT = """<h3>Mouse</h3>
 <tr><td><b>arrows</b></td><td>pan (shift: fine)</td></tr>
 <tr><td><b>space, PgDn, ]</b> / <b>backspace, PgUp, [</b></td><td>next / previous file</td></tr>
 <tr><td><b>. / ,</b></td><td>next / previous slice of a cube (or drag the slider on the image's left edge)</td></tr>
-<tr><td><b>R</b></td><td>set the Δx, Δy reference at the cursor (Overlay menu: back to the star)</td></tr>
+<tr><td><b>R</b></td><td>set the Δx, Δy reference at the cursor (the Overlay panel's "Δ from the star" puts it back)</td></tr>
 <tr><td><b>C</b> / <b>D</b> / <b>I</b></td><td>crosshair / DQ overlay / invert colours</td></tr>
 <tr><td><b>W</b></td><td>working angles: the coronagraph's IWA and OWA about the star</td></tr>
 <tr><td><b>S</b> / <b>O</b></td><td>Display controls / Overlay toggles (compass roses, star, regions, DQ…) in panels over the image</td></tr>
@@ -647,11 +647,12 @@ class ViewerWindow(ThemedWindow):
         self.a_reset_layout = self._act("Reset layout", self.reset_layout)
         self.a_help_keys = self._act("Mouse and keys…", self.show_help)
 
-    def _radio_menu(self, menu: QtWidgets.QMenu, names, current: str, slot) -> QtGui.QActionGroup:
+    def _radio_menu(self, menu: QtWidgets.QMenu | None, names, current: str, slot) -> QtGui.QActionGroup:
+        """An exclusive action group for ``names`` (in ``menu`` when given; the Display popover is the visible control)."""
         grp = QtGui.QActionGroup(self)
         grp.setExclusive(True)
         for n in names:
-            a = menu.addAction(n)
+            a = menu.addAction(n) if menu is not None else QtGui.QAction(n, self)
             a.setCheckable(True)
             a.setData(n)
             a.setChecked(n == current)
@@ -660,6 +661,9 @@ class ViewerWindow(ThemedWindow):
         return grp
 
     def _build_menus(self) -> None:
+        """File, Frame, View, Theme, Help. Scale, colour, overlays and panels are driven from the window itself (the
+        Display and Overlay popovers, the toolbar buttons, the section bars), so they have no menus of their own; their
+        actions stay on the window so the shortcuts keep working, and the panel toggles sit under View > Panels."""
         f = self.add_menu("&File")
         for a in (self.a_open, self.a_open_folder):
             f.addAction(a)
@@ -673,6 +677,12 @@ class ViewerWindow(ThemedWindow):
         for a in (self.a_next, self.a_prev, self.a_first, self.a_last, self.a_blink):
             fr.addAction(a)
         v = self.add_menu("&View")
+        for a in (self.a_zoom_in, self.a_zoom_out, self.a_fit, self.a_one):
+            v.addAction(a)
+        v.addSeparator()
+        for a in (self.a_rot_cw, self.a_rot_ccw, self.a_flip_x, self.a_flip_y, self.a_orient_reset, self.a_centre_star, self.a_lock):
+            v.addAction(a)
+        v.addSeparator()
         for a in (self.a_add_pane, self.a_remove_pane, self.a_single_pane):
             v.addAction(a)
         v.addSeparator()
@@ -684,43 +694,22 @@ class ViewerWindow(ThemedWindow):
         lock = v.addMenu("Lock across panes")
         for a in (self.a_lock_view, self.a_lock_scale, self.a_lock_color, self.a_lock_slice, self.a_lock_step, self.a_lock_cursor):
             lock.addAction(a)
-        z = self.add_menu("&Zoom")
-        for a in (self.a_zoom_in, self.a_zoom_out, self.a_fit, self.a_one):
-            z.addAction(a)
-        z.addSeparator()
-        for a in (self.a_rot_cw, self.a_rot_ccw, self.a_flip_x, self.a_flip_y, self.a_orient_reset, self.a_centre_star):
-            z.addAction(a)
-        s = self.add_menu("&Scale")
-        s.addAction(self.a_display)
-        s.addSeparator()
-        self.stretch_group = self._radio_menu(s, st.STRETCHES, self.session.display.stretch, self.set_stretch)
-        s.addSeparator()
-        self.limits_group = self._radio_menu(s, st.LIMIT_MODES, self.session.display.limit_mode, self.set_limit_mode)
-        c = self.add_menu("&Color")
-        self.cmap_group = self._radio_menu(c, [*st.COLORMAPS, "theme"], self.session.display.cmap, self.set_cmap)
-        c.addSeparator()
-        c.addAction(self.a_invert)
-        c.addAction(self.a_reset_cb)
-        o = self.add_menu("&Overlay")
-        o.addAction(self.a_overlay)
-        o.addSeparator()
-        for a in (self.a_crosshair, self.a_star, self.a_regions, self.a_dq, self.a_dq_style, self.a_compass_sky, self.a_compass_det,
-                  self.a_working, self.a_pill):
-            o.addAction(a)
-        o.addSeparator()
-        for a in (self.a_ref_here, self.a_ref_star):
-            o.addAction(a)
-        o.addSeparator()
-        for a in (self.a_lock, self.a_onebased):
-            o.addAction(a)
-        p = self.add_menu("&Panels")
+        v.addSeparator()
+        self.panels_menu = v.addMenu("Panels")
         for a in (self.a_header, self.a_recipe, self.a_files, self.a_cuts):
-            p.addAction(a)
-        p.addSeparator()
+            self.panels_menu.addAction(a)
+        self.panels_menu.addSeparator()
         for a in (self.a_top, self.a_panner, self.a_magnifier, self.a_display, self.a_overlay, self.a_instrument):
-            p.addAction(a)
-        p.addSeparator()
-        p.addAction(self.a_reset_layout)
+            self.panels_menu.addAction(a)
+        self.panels_menu.addSeparator()
+        self.panels_menu.addAction(self.a_reset_layout)
+        # the Display popover's choices as action groups (no menu), so the window can keep them in step
+        self.stretch_group = self._radio_menu(None, st.STRETCHES, self.session.display.stretch, self.set_stretch)
+        self.limits_group = self._radio_menu(None, st.LIMIT_MODES, self.session.display.limit_mode, self.set_limit_mode)
+        self.cmap_group = self._radio_menu(None, [*st.COLORMAPS, "theme"], self.session.display.cmap, self.set_cmap)
+        # actions driven from the popovers and the image: on the window so their shortcuts work without a menu
+        self.addActions([self.a_invert, self.a_reset_cb, self.a_crosshair, self.a_star, self.a_regions, self.a_dq, self.a_dq_style,
+                         self.a_compass_sky, self.a_compass_det, self.a_working, self.a_pill, self.a_ref_here, self.a_ref_star, self.a_onebased])
         self.add_theme_menu()
         h = self.add_help_menu()
         h.insertAction(h.actions()[0], self.a_help_keys)
