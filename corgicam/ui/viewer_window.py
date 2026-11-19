@@ -61,6 +61,7 @@ HELP_TEXT = """<h3>Mouse</h3>
 <tr><td><b>Ctrl+N</b> / <b>Ctrl+Shift+W</b></td><td>add a pane of the same file, then pick its extension in the pane's drop-down (or its slice, or another file) / remove the current pane</td></tr>
 <tr><td><b>Shift+E</b></td><td>a cube's slices side by side (View menu: more tilings and the locks)</td></tr>
 <tr><td><b>Esc</b></td><td>clear the statistics box and the fit aperture</td></tr>
+<tr><td><b>click N, E, X or Y</b></td><td>on a compass rose: rotate the view so that axis points up (Zoom > Reset orientation undoes it)</td></tr>
 <tr><td><b>Delete</b> (file list)</td><td>remove selected files from the list</td></tr>
 </table>
 <p>Coordinates are 0-based (numpy <code>arr[y, x]</code>, corgidrp's STARLOCX/Y convention); toggle FITS 1-based under Overlay.</p>
@@ -859,7 +860,10 @@ class ViewerWindow(ThemedWindow):
         added = self.session.add_paths(paths, recursive=recursive)
         self.frame_list.set_frames(self.session.frames, self.session.index)
         if added:
-            self._remember([p for p in paths if os.path.exists(p)])
+            existing = [p for p in paths if os.path.exists(p)]
+            self._remember(existing)
+            if existing:
+                self._set_last_dir(existing[0])
             idx = first_new if select is None else max(0, min(select, len(self.session.frames) - 1))
             self.show_frame(idx)
         elif self.session.frames and select is not None:
@@ -871,15 +875,29 @@ class ViewerWindow(ThemedWindow):
         self.statusBar().showMessage(msg, 5000)
         return added
 
+    def last_dir(self) -> str:
+        """Where the Open dialogs start: the folder last opened or the folder of the last file opened (any way), remembered across runs."""
+        d = str(self._settings().value("viewer/last_dir", "") or "")
+        if d and os.path.isdir(d):
+            return d
+        for p in self.recent_files():                      # older settings: fall back to the recent list
+            d = p if os.path.isdir(p) else os.path.dirname(p)
+            if os.path.isdir(d):
+                return d
+        return ""
+
+    def _set_last_dir(self, path: str) -> None:
+        d = path if os.path.isdir(path) else os.path.dirname(os.path.abspath(path))
+        if d and os.path.isdir(d):
+            self._settings().setValue("viewer/last_dir", d)
+
     def open_dialog(self) -> None:
-        start = os.path.dirname(self.recent_files()[0]) if self.recent_files() else ""
-        paths, _f = QtWidgets.QFileDialog.getOpenFileNames(self, "Open FITS files", start, "FITS files (*.fits *.fit *.fts *.fits.gz *.fz);;All files (*)")
+        paths, _f = QtWidgets.QFileDialog.getOpenFileNames(self, "Open FITS files", self.last_dir(), "FITS files (*.fits *.fit *.fts *.fits.gz *.fz);;All files (*)")
         if paths:
             self.open_paths(paths)
 
     def open_folder_dialog(self) -> None:
-        start = os.path.dirname(self.recent_files()[0]) if self.recent_files() else ""
-        d = QtWidgets.QFileDialog.getExistingDirectory(self, "Open a folder of FITS files", start)
+        d = QtWidgets.QFileDialog.getExistingDirectory(self, "Open a folder of FITS files", self.last_dir())
         if d:
             self.open_folder(d)
 

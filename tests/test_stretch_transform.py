@@ -118,3 +118,26 @@ def test_transform_round_trip():
     t.zoom_step(-1)
     assert t.zoom == 0.25
     assert zoom_label(2.0) == "2x" and zoom_label(0.25) == "1/4"
+
+
+def test_transform_any_angle():
+    from corgicam.core.transform import ViewTransform
+    t = ViewTransform(width=400, height=300)
+    t.set_image((100, 200))
+    t.set_rotation(30)
+    assert t.rotation == 30.0
+    w, h = t.rotated_extent(200, 100)
+    assert abs(w - (200 * np.cos(np.radians(30)) + 100 * np.sin(np.radians(30)))) < 1e-9 and h > 100
+    t.fit()
+    x0, y0 = t.screen_rect_of_image()[:2]
+    assert x0 >= -1 and y0 >= -1                                   # the rotated image fits the viewport
+    for x, y in ((0, 0), (37.2, 81.9), (199, 99)):
+        sx, sy = t.image_to_screen(x, y)
+        bx, by = t.screen_to_image(sx, sy)
+        assert abs(bx - x) < 1e-9 and abs(by - y) < 1e-9
+    t.rotate(90)
+    assert t.rotation == 120.0
+    t.set_rotation(-30)
+    assert t.rotation == 330.0
+    t.rotate(0.1 - 330)
+    assert abs(t.rotation - 0.1) < 1e-9

@@ -289,7 +289,7 @@ class Panner(QtWidgets.QWidget):
         """(scale, ox, oy) of the thumbnail within the widget, in rotated/flipped screen orientation."""
         v = self.canvas.view
         ny, nx = v.image_shape
-        w, h = (ny, nx) if v.rotation in (90, 270) else (nx, ny)
+        w, h = v.rotated_extent(nx, ny)
         s = min((self.width() - 8) / w, (self.height() - 8) / h)
         return s, (self.width() - w * s) / 2, (self.height() - h * s) / 2, w, h
 

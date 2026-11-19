@@ -370,6 +370,8 @@ class ImageCanvas(QtWidgets.QWidget):
         self.det_axes: dict[str, tuple[float, float]] | None = None
         self.regions: dict[str, tuple[int, int, int, int]] = {}
         self._zoom_key: tuple | None = None       # (zoom, rotation, flips) behind the cached zoom text
+        self._rose_hits: list[tuple[QtCore.QRectF, str, str]] = []   # (letter rect, rose "sky"/"det", axis name) from the last paint
+        self._over_rose = False
         self._zoom_text = ""
         self.tools = ZoomTools(self)              # zoom readout and − + Fit 1:1, floating in the top-right corner
         self.pill = ReadoutPill(self)             # cursor readout, top-left, while the top panels are folded
@@ -554,7 +556,7 @@ class ImageCanvas(QtWidgets.QWidget):
         if key != self._zoom_key:
             parts = [zoom_label(v.zoom).replace("x", "×")]
             if v.rotation:
-                parts.append(f"rot {v.rotation}°")
+                parts.append(f"rot {v.rotation:g}°")
             if v.flip_x:
                 parts.append("flip X")
             if v.flip_y:
@@ -662,6 +664,7 @@ class ImageCanvas(QtWidgets.QWidget):
             sx, sy = v.image_to_screen(f["x"], f["y"])
             painter.drawLine(QtCore.QPointF(sx - 6, sy), QtCore.QPointF(sx + 6, sy))
             painter.drawLine(QtCore.QPointF(sx, sy - 6), QtCore.QPointF(sx, sy + 6))
+        self._rose_hits = []
         if self.show_compass_sky and self.sky_axes:
             self._draw_rose(painter, (ROSE_INSET, self.height() - ROSE_INSET), self.sky_axes, colors["sky"], "sky")
         if self.show_compass_det and self.det_axes:
@@ -676,6 +679,27 @@ class ImageCanvas(QtWidgets.QWidget):
             painter.setPen(self._pen(colors["crosshair"], 1.0, QtCore.Qt.PenStyle.DashLine))
             painter.drawLine(QtCore.QPointF(0, sy), QtCore.QPointF(self.width(), sy))
             painter.drawLine(QtCore.QPointF(sx, 0), QtCore.QPointF(sx, self.height()))
+
+    def rose_hit(self, pos: QtCore.QPointF) -> tuple[str, str] | None:
+        """(rose, axis name) of the compass letter under ``pos``, or None."""
+        for rect, rose, name in self._rose_hits:
+            if rect.contains(pos):
+                return rose, name
+        return None
+
+    def axis_up(self, rose: str, name: str) -> bool:
+        """Rotate the view so the ``name`` axis of ``rose`` ("sky" N/E or "det" X/Y) points up on screen."""
+        axes = self.sky_axes if rose == "sky" else self.det_axes
+        if not axes or name not in axes:
+            return False
+        d = self._screen_direction(*axes[name])
+        if d is None:
+            return False
+        ux, uy = d
+        visual = math.degrees(math.atan2(-uy, ux))            # screen y is down: the angle as seen, ccw from +x
+        self.view.set_rotation(self.view.rotation + 90.0 - visual)
+        self._changed()
+        return True
 
     def _screen_direction(self, dx: float, dy: float) -> tuple[float, float] | None:
         """An image-pixel direction as a unit vector on screen (through the view's rotation and flips)."""
@@ -710,8 +734,7 @@ class ImageCanvas(QtWidgets.QWidget):
             if d is None:
                 continue
             ux, uy = d
-            length = ROSE_ARROW if i == 0 else ROSE_ARROW * 0.78          # the first axis (N / Y) is the long one
-            tx, ty = ox + ux * length, oy + uy * length
+            tx, ty = ox + ux * ROSE_ARROW, oy + uy * ROSE_ARROW
             painter.setPen(pen)
             painter.drawLine(QtCore.QPointF(ox, oy), QtCore.QPointF(tx, ty))
             # arrow head
@@ -725,6 +748,7 @@ class ImageCanvas(QtWidgets.QWidget):
             w, h = fm.horizontalAdvance(name), fm.height()
             painter.setPen(color)
             painter.drawText(QtCore.QRectF(lx - w / 2, ly - h / 2, w, h), QtCore.Qt.AlignmentFlag.AlignCenter, name)
+            self._rose_hits.append((QtCore.QRectF(lx - w / 2 - 4, ly - h / 2 - 3, w + 8, h + 6), title, name))   # the letter is a button
         font.setBold(False)
         font.setPixelSize(9)
         painter.setFont(font)
@@ -802,6 +826,11 @@ class ImageCanvas(QtWidgets.QWidget):
     def mousePressEvent(self, event):
         self.setFocus()
         pos = self._pos(event)
+        if event.button() == QtCore.Qt.MouseButton.LeftButton:
+            hit = self.rose_hit(pos)
+            if hit is not None:
+                self.axis_up(*hit)
+                return
         self._drag_from = pos
         self._drag_button = event.button()
         self._moved = False
@@ -840,6 +869,13 @@ class ImageCanvas(QtWidgets.QWidget):
 
     def mouseMoveEvent(self, event):
         pos = self._pos(event)
+        if self._drag_from is None:
+            hit = self.rose_hit(pos)
+            over = hit is not None
+            if over != self._over_rose:
+                self._over_rose = over
+                self.setCursor(QtCore.Qt.CursorShape.PointingHandCursor if over else QtCore.Qt.CursorShape.CrossCursor)
+                self.setToolTip(f"rotate the view so {'north' if hit[1] == 'N' else 'east' if hit[1] == 'E' else 'detector ' + hit[1]} points up" if over else "")
         if self._drag_from is not None:
             delta = pos - self._drag_from
             if abs(delta.x()) + abs(delta.y()) > 2:

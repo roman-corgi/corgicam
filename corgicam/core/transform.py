@@ -3,7 +3,7 @@
 Image coordinates are 0-based pixel centres with x to the right and y up
 (numpy ``arr[y, x]``). The screen has y down. A view is a zoom (screen pixels
 per image pixel), the image point shown at the viewport centre, a rotation
-(multiples of 90 degrees) and optional x/y flips. The affine returned by
+(any angle; the menu steps by 90 degrees, a compass letter sets north, east or a detector axis up) and optional x/y flips. The affine returned by
 :meth:`ViewTransform.affine` is what a QTransform wants; the ``array`` variant
 maps array corner coordinates (pixel i spans [i, i+1]) so a rendered image can
 be drawn with the same matrix.
@@ -22,7 +22,7 @@ class ViewTransform:
     zoom: float = 1.0
     cx: float = 0.0          # image x at the viewport centre
     cy: float = 0.0
-    rotation: int = 0        # degrees, 0/90/180/270, counter-clockwise on screen
+    rotation: float = 0.0    # degrees, counter-clockwise on screen (any angle)
     flip_x: bool = False
     flip_y: bool = False
     width: int = 100         # viewport size in screen pixels
@@ -45,12 +45,14 @@ class ViewTransform:
     def fit(self, margin: float = 0.98) -> None:
         """Zoom so the whole image is visible and centre it."""
         ny, nx = self.image_shape
-        w, h = self._rotated_extent(nx, ny)
+        w, h = self.rotated_extent(nx, ny)
         self.zoom = max(ZOOM_MIN, min(ZOOM_MAX, margin * min(self.width / w, self.height / h)))
         self.centre_on_image()
 
-    def _rotated_extent(self, nx: float, ny: float) -> tuple[float, float]:
-        return (ny, nx) if self.rotation in (90, 270) else (nx, ny)
+    def rotated_extent(self, nx: float, ny: float) -> tuple[float, float]:
+        """Screen-aligned bounding box (w, h) of an nx x ny rectangle under the rotation (in image pixels)."""
+        c, s = abs(math.cos(math.radians(self.rotation))), abs(math.sin(math.radians(self.rotation)))
+        return (nx * c + ny * s, nx * s + ny * c)
 
     # ------------------------------------------------------------------ zoom
     def set_zoom(self, zoom: float) -> None:
@@ -84,11 +86,12 @@ class ViewTransform:
     def centre_on(self, x: float, y: float) -> None:
         self.cx, self.cy = float(x), float(y)
 
-    def rotate(self, degrees: int) -> None:
-        self.rotation = int(round((self.rotation + degrees) / 90.0) * 90) % 360
+    def rotate(self, degrees: float) -> None:
+        self.set_rotation(self.rotation + degrees)
 
-    def set_rotation(self, degrees: int) -> None:
-        self.rotation = int(round(degrees / 90.0) * 90) % 360
+    def set_rotation(self, degrees: float) -> None:
+        r = float(degrees) % 360.0
+        self.rotation = float(round(r)) if abs(r - round(r)) < 1e-6 else r      # 90 stays 90, not 89.99999
 
     # ------------------------------------------------------------------ mapping
     def _linear(self) -> tuple[float, float, float, float]:

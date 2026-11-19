@@ -41,6 +41,9 @@ list with LRU cache; five themes; xpra remote recipe; 20 offscreen tests.
   `core/recipes.py`, `ui/recipe_window.py`.
 - Every launch opens with every panel folded or hidden (the top row included); the window size, dock placement, overlay
   choices and locks are still remembered. Panels > Reset layout gives that layout.
+- The Open folder… and Add files… dialogs start in the last folder opened (or the last file's folder), remembered between runs.
+- The compass letters N, E, X and Y are buttons: a click rotates the view so that axis points up; the view's rotation can
+  now be any angle (the Zoom menu still steps by 90°) and both roses draw their arrows the same length.
 - A Clear button in the Files window empties the list (File > Close all).
 - A **Fit** tool beside Pan and Box: drag a circular aperture (a click reuses the last radius), an elliptical 2D Gaussian
   plus background is fitted inside it (`core/gaussfit.py`, scipy curve_fit; the box corners outside the circle are NaN)

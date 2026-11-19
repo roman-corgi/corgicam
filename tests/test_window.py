@@ -487,6 +487,19 @@ def test_files_window_clear(app, win, sample_dir):
     assert win.canvas.plane is not None
 
 
+def test_open_dialogs_remember_the_last_folder(app, win, sample_dir, tmp_path):
+    win.open_paths([sample_dir])
+    assert win.last_dir() == sample_dir
+    sub = tmp_path / "elsewhere"
+    sub.mkdir()
+    path = str(sub / "one_l2b.fits")
+    _recipe_file(path, 1)
+    win.open_paths([path])
+    assert win.last_dir() == str(sub) and str(win._settings().value("viewer/last_dir")) == str(sub)
+    win.open_paths([str(tmp_path / "missing.fits")])                # nothing added: the memory is kept
+    assert win.last_dir() == str(sub)
+
+
 def test_files_window_right_click_and_new_pane(app, win):
     win.set_pane_count(1)
     win.show_frame(0)
@@ -724,3 +737,38 @@ def test_fit_mode_gaussian(app, win, tmp_path):
     QtTest.QTest.keyClick(c, QtCore.Qt.Key.Key_Escape)
     win.a_mode_pan.trigger()
     win.a_cuts.setChecked(False)
+
+
+def test_compass_letters_rotate_axis_up(app, win, tmp_path):
+    path = str(tmp_path / "rose_click.fits")
+    _wcs_file(path, 30.0)
+    win.open_paths([path])
+    win.show_frame(len(win.session.frames) - 1)
+    win.set_pane_count(1)
+    win.a_compass_sky.setChecked(True)
+    win.a_compass_det.setChecked(True)
+    app.processEvents()
+    c = win.canvas
+    c.grab()                                                         # paints the roses and records the letter rects
+    hits = {(rose, name): rect for rect, rose, name in c._rose_hits}
+    assert set(hits) == {("sky", "N"), ("sky", "E"), ("det", "X"), ("det", "Y")}
+    assert c.rose_hit(hits[("sky", "N")].center()) == ("sky", "N") and c.rose_hit(QtCore.QPointF(c.width() / 2, 5)) is None
+
+    def direction(rose, name):
+        axes = c.sky_axes if rose == "sky" else c.det_axes
+        return c._screen_direction(*axes[name])
+
+    r = hits[("sky", "N")].center()
+    QtTest.QTest.mouseClick(c, QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.KeyboardModifier.NoModifier, r.toPoint())
+    app.processEvents()
+    ux, uy = direction("sky", "N")
+    assert abs(ux) < 1e-6 and uy < -0.999 and c.view.rotation not in (0, 90, 180, 270)     # north straight up, at the WCS angle
+    assert "rot" in c.zoom_text()
+    assert c.axis_up("sky", "E") and direction("sky", "E")[1] < -0.999
+    assert c.axis_up("det", "X") and direction("det", "X")[1] < -0.999
+    c.set_flip(x=True)                                                # flips do not break it
+    assert c.axis_up("det", "Y") and direction("det", "Y")[1] < -0.999
+    assert c.axis_up("sky", "N") and direction("sky", "N")[1] < -0.999
+    win._reset_orientation()
+    assert c.view.rotation == 0 and not c.view.flip_x
+    win.a_compass_sky.setChecked(True)

@@ -65,7 +65,8 @@ layout, the same theme engine as `../corgidrp_gui` and `../corgisim_gui` (a copy
 - A cube's slice control is `ImageCanvas.slicer` (`SliceSlider`, hand-painted, left edge), fed by `ViewPane.present`
   through `set_slices`; its `slice_requested` is wired per pane in `_new_pane`. There is no toolbar slice group.
 - Compass roses are drawn by `ImageCanvas._draw_rose` from `sky_axes`/`det_axes` (unit vectors in image pixels from
-  `core/compass.py`, set by `ViewPane.present` with the layer's header); colours sky = ok, detector = warn.
+  `core/compass.py`, set by `ViewPane.present` with the layer's header); colours sky = ok, detector = warn. The letters are hit targets (`_rose_hits`, filled while painting): `ImageCanvas.axis_up`
+  rotates the view so that axis points up; `ViewTransform.rotation` is a float in degrees (any angle).
 - The Display and Overlay popovers share the colour bar as anchor (`Popover(align="left"/"right")`); the Overlay one holds
   `overlay_toggles` (QToolButtons, role `overlay_toggle`) two-way bound to the overlay actions.
 - Panes: `ViewerWindow.pane` is the current pane, `win.canvas` is a property for its canvas, `win.display` its
