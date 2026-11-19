@@ -475,6 +475,18 @@ def test_panes_side_by_side(app, win):
     win.show_frame(0)
 
 
+def test_files_window_clear(app, win, sample_dir):
+    win.open_paths([sample_dir])
+    assert len(win.session.frames) > 0 and win.frame_list.tree.topLevelItemCount() > 0
+    win.frame_list.clear_btn.click()
+    app.processEvents()
+    assert len(win.session.frames) == 0 and win.frame_list.tree.topLevelItemCount() == 0 and win.canvas.plane is None
+    win.open_paths([sample_dir])
+    win.show_frame(0)
+    app.processEvents()
+    assert win.canvas.plane is not None
+
+
 def test_files_window_right_click_and_new_pane(app, win):
     win.set_pane_count(1)
     win.show_frame(0)

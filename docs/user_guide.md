@@ -166,7 +166,7 @@ size, where the windows go (floating or snapped in), the overlay choices and the
 (Panels > Reset layout closes everything again and floats the windows). The
 **Files** window lists the opened files with their level, mode, filter, DPAM, exposure and shape:
 **Open folder…** replaces the list with that folder's FITS files (the folder is shown beside the
-button), **Add files…** adds to it, the filter box narrows it, Delete removes rows. A click shows
+button), **Add files…** adds to it, **Clear** empties it (the same as File > Close all), the filter box narrows it, Delete removes rows. A click shows
 the file in the current pane; a right-click leaves the shown file alone and offers "Show in the
 current pane", "Open in a new pane", "Show side by side" (the selection, or that row) and "Remove". Theme menu
 switches the style; user themes go in `~/.corgicam/themes/*.toml`.

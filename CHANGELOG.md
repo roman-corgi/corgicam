@@ -41,6 +41,7 @@ list with LRU cache; five themes; xpra remote recipe; 20 offscreen tests.
   `core/recipes.py`, `ui/recipe_window.py`.
 - Every launch opens with every panel folded or hidden (the top row included); the window size, dock placement, overlay
   choices and locks are still remembered. Panels > Reset layout gives that layout.
+- A Clear button in the Files window empties the list (File > Close all).
 - A **Fit** tool beside Pan and Box: drag a circular aperture (a click reuses the last radius), an elliptical 2D Gaussian
   plus background is fitted inside it (`core/gaussfit.py`, scipy curve_fit; the box corners outside the circle are NaN)
   and drawn as its FWHM ellipse; a Gaussian fit block in the Cuts window gives centre ± error, Δ from the star, FWHM,

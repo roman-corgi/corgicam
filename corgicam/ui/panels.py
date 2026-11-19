@@ -746,7 +746,7 @@ class FrameList(QtWidgets.QWidget):
     """The files in columns (name, level, mode, filter, DPAM, exposure, shape) with a filter box.
 
     The row above the list has **Open folder…** (``open_folder_requested``: the list then shows that
-    folder only), **Add files…** (``add_files_requested``) and the folder the listed files are in.
+    folder only), **Add files…** (``add_files_requested``), **Clear** (``clear_requested``) and the folder the listed files are in.
     """
 
     COLUMNS = ("File", "Level", "Mode", "Filter", "DPAM", "Exp", "Shape")
@@ -756,6 +756,7 @@ class FrameList(QtWidgets.QWidget):
     remove_requested = QtCore.Signal(list)
     open_folder_requested = QtCore.Signal()
     add_files_requested = QtCore.Signal()
+    clear_requested = QtCore.Signal()
     tile_requested = QtCore.Signal(list)       # rows to show side by side
     open_in_pane_requested = QtCore.Signal(int)   # a row for a new pane
 
@@ -773,10 +774,14 @@ class FrameList(QtWidgets.QWidget):
         self.files_btn = QtWidgets.QPushButton("Add files…")
         self.files_btn.setToolTip("add files to the list")
         self.files_btn.clicked.connect(self.add_files_requested)
+        self.clear_btn = QtWidgets.QPushButton("Clear")
+        self.clear_btn.setToolTip("empty the list (closes every file; nothing is deleted)")
+        self.clear_btn.clicked.connect(self.clear_requested)
         self.folder_label = ElidedLabel("", mode=QtCore.Qt.TextElideMode.ElideLeft)
         self.folder_label.setProperty("role", "hint")
         row.addWidget(self.folder_btn)
         row.addWidget(self.files_btn)
+        row.addWidget(self.clear_btn)
         row.addWidget(self.folder_label, 1)
         lay.addLayout(row)
         self.filter = QtWidgets.QLineEdit()

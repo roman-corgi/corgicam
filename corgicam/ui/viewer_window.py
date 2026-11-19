@@ -155,6 +155,7 @@ class ViewerWindow(ThemedWindow):
         self.frame_list.remove_requested.connect(self.remove_frames)
         self.frame_list.open_folder_requested.connect(self.open_folder_dialog)
         self.frame_list.add_files_requested.connect(self.open_dialog)
+        self.frame_list.clear_requested.connect(self.close_all)
         self.frame_list.tile_requested.connect(self.tile_frames)
         self.frame_list.open_in_pane_requested.connect(self.open_in_new_pane)
         self.dq_dialog: DQOverlayDialog | None = None
