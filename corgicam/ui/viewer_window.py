@@ -398,9 +398,6 @@ class ViewerWindow(ThemedWindow):
             grid.addWidget(w, 1, col)
         grid.addWidget(self.invert_check, 1, 3)
         grid.addWidget(self.reset_cb_btn, 1, 4)
-        hint = QtWidgets.QLabel("right-drag on the image: contrast (up/down) and bias (left/right)")
-        hint.setProperty("role", "hint")
-        grid.addWidget(hint, 2, 0, 1, 5)
         self.display_popover = Popover("Display", body, self.colorbar, container, align="left")
 
     def _build_overlay_popover(self, container: QtWidgets.QWidget) -> None:
@@ -438,11 +435,6 @@ class ViewerWindow(ThemedWindow):
             row.addWidget(b)
         row.addStretch(1)
         grid.addLayout(row, 1, 0, 1, len(toggles))
-        hint = QtWidgets.QLabel("sky rose: north and east from the WCS (bottom left, hidden without one); "
-                                "detector rose: the detector's own X and Y (bottom right); both follow rotation and flips")
-        hint.setWordWrap(True)
-        hint.setProperty("role", "hint")
-        grid.addWidget(hint, 2, 0, 1, len(toggles))
         self.overlay_popover = Popover("Overlay", body, self.colorbar, container, align="right")
 
     @staticmethod
