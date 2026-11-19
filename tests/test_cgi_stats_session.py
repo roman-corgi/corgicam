@@ -225,3 +225,26 @@ def test_gaussfit_in_aperture():
     tall = gf.model((xx, yy), 10.0, 30, 30, 1.2, 2.5, 0.0, 1.0)
     r2 = gf.fit_aperture(tall, 30, 30, 8)
     assert r2["ok"] and r2["fwhm_x"] > r2["fwhm_y"] and abs(abs(r2["theta_deg"]) - 90) < 3
+
+
+def test_dark_hole_pixels():
+    from corgicam.core import instrument
+    h = fits.Header({"FPAMNAME": "HLC12_C2R1", "CFAMNAME": "1F", "PLTSCALE": 21.8})
+    w = instrument.dark_hole_pixels(h, (50.0, 60.0))
+    lod_px = cgi.lambda_over_d_mas(h) / 21.8
+    assert w["band"] == 1 and w["bowtie"] is None and (w["cx"], w["cy"]) == (50.0, 60.0)
+    assert abs(w["iwa"] - 3.0 * lod_px) < 1e-9 and abs(w["owa"] - 9.7 * lod_px) < 1e-9 and abs(w["lod_px"] - lod_px) < 1e-9
+    spec = instrument.dark_hole_pixels(fits.Header({"FPAMNAME": "SPC34_R2C3", "CFAMNAME": "3F", "PLTSCALE": 21.8}))
+    assert spec["bowtie"] == 65.0 and spec["rotated"] and spec["band"] == 3 and spec["iwa_lod"] == 3.0
+    assert instrument.dark_hole_pixels(fits.Header({"FPAMNAME": "OPEN", "CFAMNAME": "1F"})) is None
+    assert instrument.dark_hole_pixels(fits.Header({"FPAMNAME": "HLC12_C2R1"})) is None            # no filter: no lambda/D
+
+
+def test_star_location_fallbacks():
+    assert cgi.star_location(fits.Header({"STARLOCX": 10.0, "STARLOCY": 20.0, "EACQ_COL": 1.0, "EACQ_ROW": 2.0}), (64, 64)).source == "STARLOCX/Y"
+    st = cgi.star_location(fits.Header({"EACQ_COL": 31.5, "EACQ_ROW": 33.0}), (64, 64))
+    assert (st.x, st.y, st.source) == (31.5, 33.0, "EACQ_COL/ROW")
+    assert cgi.star_location(fits.Header({"EACQ_COL": -999.0, "EACQ_ROW": -999.0}), (64, 64)) is None          # unset
+    l3 = fits.Header({"DATALVL": "L3", "EACQ_COL": -999.0, "EACQ_ROW": 5.0, "CRPIX1": 33.0, "CRPIX2": 34.0})
+    assert cgi.star_location(l3, (64, 64)).source == "CRPIX1/2"
+    assert cgi.star_location(fits.Header({"EACQ_COL": "bad", "EACQ_ROW": 5.0}), (64, 64)) is None

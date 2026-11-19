@@ -23,6 +23,8 @@ MODES = ("pan", "box", "fit")
 ROSE_RADIUS = 34        # the compass roses' translucent disc (bottom corners)
 ROSE_ARROW = 22
 ROSE_INSET = 46
+WORKING_RED = QtGui.QColor(255, 82, 70)        # IWA/OWA on the blue Band 1 map
+WORKING_BLUE = QtGui.QColor(92, 176, 255)      # IWA/OWA on the red Band 4 map
 
 
 class ZoomTools(QtWidgets.QFrame):
@@ -372,6 +374,8 @@ class ImageCanvas(QtWidgets.QWidget):
         self._zoom_key: tuple | None = None       # (zoom, rotation, flips) behind the cached zoom text
         self._rose_hits: list[tuple[QtCore.QRectF, str, str]] = []   # (letter rect, rose "sky"/"det", axis name) from the last paint
         self._over_rose = False
+        self.working: dict | None = None                               # IWA/OWA overlay (core.instrument.dark_hole_pixels)
+        self.show_working = False
         self._zoom_text = ""
         self.tools = ZoomTools(self)              # zoom readout and − + Fit 1:1, floating in the top-right corner
         self.pill = ReadoutPill(self)             # cursor readout, top-left, while the top panels are folded
@@ -448,10 +452,17 @@ class ImageCanvas(QtWidgets.QWidget):
         self.fit_result = result if result and result.get("ok") else None
         self.update()
 
+    def set_working(self, working: dict | None) -> None:
+        """The coronagraph's IWA/OWA circles (pixels about the star), or None when the header gives none."""
+        self.working = working
+        self.update()
+
     def set_overlays(self, regions=None, show_crosshair=None, show_star=None, show_regions=None, show_dq=None,
-                     show_compass_sky=None, show_compass_det=None) -> None:
+                     show_compass_sky=None, show_compass_det=None, show_working=None) -> None:
         if regions is not None:
             self.regions = regions
+        if show_working is not None:
+            self.show_working = show_working
         if show_compass_sky is not None:
             self.show_compass_sky = show_compass_sky
         if show_compass_det is not None:
@@ -602,6 +613,39 @@ class ImageCanvas(QtWidgets.QWidget):
         self._draw_overlays(painter)
         painter.end()
 
+    def _draw_working(self, painter: QtGui.QPainter, w: dict) -> None:
+        """IWA and OWA about the star: circles, or the bowtie wedges of the SPC spectroscopy modes; red on the blue
+        Band 1 map, blue on the red Band 4 map."""
+        v = self.view
+        color = WORKING_BLUE if w.get("band") == 4 else WORKING_RED
+        pen = self._pen(color, 1.3)
+        painter.setPen(pen)
+        painter.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+        cx, cy, ri, ro = w["cx"], w["cy"], w["iwa"], w["owa"]
+        bow = w.get("bowtie")
+        if not bow:
+            for r in (ri, ro):
+                painter.drawPolygon(self._ellipse(cx, cy, r, r, 0.0, n=96))
+        else:
+            half = math.radians(bow / 2)
+            base = math.pi / 2 if w.get("rotated") else 0.0            # wedges about +x/-x, or about +y/-y when rotated
+            for side in (0.0, math.pi):
+                pts = []
+                a0 = base + side
+                for i in range(25):                                    # outer arc, then the inner arc back
+                    t = a0 - half + 2 * half * i / 24
+                    pts.append(QtCore.QPointF(*v.image_to_screen(cx + ro * math.cos(t), cy + ro * math.sin(t))))
+                for i in range(25):
+                    t = a0 + half - 2 * half * i / 24
+                    pts.append(QtCore.QPointF(*v.image_to_screen(cx + ri * math.cos(t), cy + ri * math.sin(t))))
+                painter.drawPolygon(QtGui.QPolygonF(pts))
+        font = painter.font()
+        font.setPixelSize(10)
+        painter.setFont(font)
+        for r, name, lod in ((ri, "IWA", w["iwa_lod"]), (ro, "OWA", w["owa_lod"])):
+            sx, sy = v.image_to_screen(cx, cy + r)                     # label at the top of each circle (image +y)
+            painter.drawText(QtCore.QPointF(sx + 4, sy - 3), f"{name} {lod:g} λ/D")
+
     def _ellipse(self, xc: float, yc: float, a: float, b: float, theta: float, n: int = 48) -> QtGui.QPolygonF:
         """An ellipse in image coordinates (semi-axes a along theta, b across) as a screen polygon."""
         ct, st = math.cos(theta), math.sin(theta)
@@ -645,6 +689,8 @@ class ImageCanvas(QtWidgets.QWidget):
             painter.drawPolygon(QtGui.QPolygonF([QtCore.QPointF(sx, sy - r), QtCore.QPointF(sx + r, sy), QtCore.QPointF(sx, sy + r), QtCore.QPointF(sx - r, sy)]))
             painter.drawLine(QtCore.QPointF(sx - r - 4, sy), QtCore.QPointF(sx + r + 4, sy))
             painter.drawLine(QtCore.QPointF(sx, sy - r - 4), QtCore.QPointF(sx, sy + r + 4))
+        if self.show_working and self.working:
+            self._draw_working(painter, self.working)
         if self._box is not None:
             x0, y0, x1, y1 = self._box
             pts = [v.image_to_screen(x, y) for x, y in ((x0 - 0.5, y0 - 0.5), (x1 + 0.5, y0 - 0.5), (x1 + 0.5, y1 + 0.5), (x0 - 0.5, y1 + 0.5))]

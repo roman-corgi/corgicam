@@ -49,7 +49,7 @@ layout, the same theme engine as `../corgidrp_gui` and `../corgisim_gui` (a copy
     tools/render_windows.py     screenshots per theme; tests/conftest.py builds synthetic corgidrp-like files
 
 ## Conventions
-- Pixel coordinates are 0-based (numpy `arr[y, x]`, corgidrp's STARLOCX/Y); the readout strip can show
+- Pixel coordinates are 0-based (numpy `arr[y, x]`, corgidrp's STARLOCX/Y, else EACQ_COL/ROW in the same frame); the readout strip can show
   FITS 1-based. Δx, Δy are from the star (STARLOCX/Y), or from a point set with `R` (`ViewerWindow.set_reference`). Image y points up on screen (ViewTransform flips it).
 - Themes: widget properties `role="section|panel|primary|readout|readout_key|readout_value|readout_block|readout_rule|tool_caption|tool_value|log|data|hint"`,
   `QLabel[chip=...]`; the QSS template got `QSlider`, readout, toolbar caption, `section_bar`, `collapser`, `canvas_frame`,
@@ -80,5 +80,7 @@ layout, the same theme engine as `../corgidrp_gui` and `../corgisim_gui` (a copy
 - The instrument strip sits in a `QScrollArea` (`InstrumentPanel.scroll`) at its full width: a narrow window scrolls it sideways.
 - Panels that are folded must stay cheap: `HeaderPanel` and `InstrumentPanel` store the file and refresh on `showEvent`.
 - Overlay colours come from the theme palette: star = action, crosshair/regions = secondary, box/DQ/aperture = warn, fit ellipse = action.
+- The IWA/OWA overlay is `ImageCanvas.working` (from `instrument.dark_hole_pixels(header, star)`, set in `ViewPane.present`),
+  drawn by `_draw_working` in fixed red/blue by band (`WORKING_RED`/`WORKING_BLUE`), toggled by `a_working` (W).
 - Canvas modes are pan, box and fit (`MODES`); fit mode drags a circle (`ImageCanvas.set_aperture`, `aperture_changed` on release),
   `ViewerWindow._refit` fits on the current plane and fills `FitPanel` (`fit_section` of the Cuts window, shown instead of `stats_section` while a fit exists; a box and a circle clear each other).

@@ -129,6 +129,32 @@ def coronagraph(header) -> dict | None:
     return None
 
 
+BOWTIE_DEG = 65.0       # the SPC spectroscopy dark hole: two wedges of this full opening angle, about the dispersion axis
+
+
+def dark_hole_pixels(header, centre: tuple[float, float] | None = None) -> dict | None:
+    """The coronagraph's working angles as an overlay: IWA and OWA in pixels about ``centre`` (the star), or None.
+
+    Keys: iwa, owa (pixels), iwa_lod, owa_lod, lod_px (one lambda/D in pixels), label, band, bowtie (the full opening
+    angle in degrees for the SPC spectroscopy modes, else None), rotated (bowtie about y instead of x), cx, cy.
+    Needs the FPAM mask and a filter (for lambda/D) and a plate scale; the EXCAM default fills a missing PLTSCALE.
+    """
+    cor = coronagraph(header)
+    if cor is None:
+        return None
+    lod_mas = cgi.lambda_over_d_mas(header)
+    if not lod_mas:
+        return None
+    mas_px, _src = cgi.platescale_mas(header)
+    if not mas_px:
+        return None
+    lod_px = lod_mas / mas_px
+    cx, cy = centre if centre is not None else (0.0, 0.0)
+    return {"iwa": cor["iwa"] * lod_px, "owa": cor["owa"] * lod_px, "iwa_lod": cor["iwa"], "owa_lod": cor["owa"],
+            "lod_px": lod_px, "label": cor["label"], "band": cor["band"],
+            "bowtie": BOWTIE_DEG if cor["family"] == "spc-spec" else None, "rotated": cor["rotated"], "cx": cx, "cy": cy}
+
+
 def train_cells(header, shape: tuple[int, int] | None = None) -> list[TrainCell]:
     """The eight cells for ``header``. Missing keywords give a '?' cell with status ``missing``."""
     cor = coronagraph(header)

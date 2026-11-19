@@ -772,3 +772,24 @@ def test_compass_letters_rotate_axis_up(app, win, tmp_path):
     win._reset_orientation()
     assert c.view.rotation == 0 and not c.view.flip_x
     win.a_compass_sky.setChecked(True)
+
+
+def test_working_angle_overlay(app, win):
+    from corgicam.ui import canvas as cv
+    win.set_pane_count(1)
+    win.show_frame(0)                                                # the sample L2b: HLC12_C2R1, 1F, a star
+    app.processEvents()
+    c = win.canvas
+    assert c.working is not None and c.working["band"] == 1 and not c.show_working and not win.a_working.isChecked()
+    assert (c.working["cx"], c.working["cy"]) == (c.star[0], c.star[1])
+    win.overlay_toggles["working"].setChecked(True)
+    assert win.a_working.isChecked() and c.show_working
+    c.grab()                                                         # draws the red circles on the Band 1 map
+    win.a_working.setChecked(False)
+    assert not win.overlay_toggles["working"].isChecked() and not c.show_working
+    c.set_working({"iwa": 5.0, "owa": 15.0, "iwa_lod": 3.0, "owa_lod": 9.1, "lod_px": 1.7, "label": "x", "band": 3,
+                   "bowtie": 65.0, "rotated": True, "cx": 32.0, "cy": 32.0})
+    c.set_overlays(show_working=True)
+    c.grab()                                                         # the bowtie
+    win.a_working.setChecked(False)
+    assert cv.WORKING_RED.red() > cv.WORKING_RED.blue() and cv.WORKING_BLUE.blue() > cv.WORKING_BLUE.red()

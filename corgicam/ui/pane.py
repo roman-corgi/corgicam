@@ -13,7 +13,7 @@ import math
 
 from qtpy import QtCore, QtWidgets
 
-from ..core import cgi, compass
+from ..core import cgi, compass, instrument
 from ..core.session import DisplaySettings, Frame
 from .canvas import ImageCanvas
 from .widgets.themed import ElidedLabel
@@ -141,6 +141,7 @@ class ViewPane(QtWidgets.QFrame):
             self.canvas.set_plane(None, 0, 1)
             self.canvas.set_slices("", [], 1, 0)
             self.canvas.set_compass(None, None)
+            self.canvas.set_working(None)
             self.caption.setFullText(frame.name + "  (unreadable)" if frame is not None else "")
             self.caption.setToolTip(frame.error or "" if frame is not None else "")
             self._fill_layers(None)
@@ -166,6 +167,7 @@ class ViewPane(QtWidgets.QFrame):
         at = (star.x, star.y) if star else ((plane.shape[1] - 1) / 2, (plane.shape[0] - 1) / 2)
         self.canvas.set_compass(compass.sky_axes(frame.wcs(), *at), compass.detector_axes(lay.header))   # northup's HISTORY line is in the extension header
         self.canvas.set_overlays(regions=cgi.detector_regions(plane.shape))
+        self.canvas.set_working(instrument.dark_hole_pixels(frame.header, at))
         self.caption.setFullText(self.title())
         self.caption.setToolTip(frame.path)
         self._fill_layers(frame)

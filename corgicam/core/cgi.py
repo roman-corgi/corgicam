@@ -141,13 +141,17 @@ def platescale_mas(header) -> tuple[float, str]:
 
 
 def star_location(header, shape: tuple[int, int]) -> StarInfo | None:
-    """Where the star is in 0-based pixel coordinates, from STARLOCX/Y, else CRPIX for L3+ products."""
-    x, y = header.get("STARLOCX"), header.get("STARLOCY")
-    try:
-        if x is not None and y is not None:
-            return StarInfo(float(x), float(y), "STARLOCX/Y")
-    except (TypeError, ValueError):
-        pass
+    """Where the star is in 0-based pixel coordinates: STARLOCX/Y, else the acquisition position EACQ_COL/ROW
+    (0-based image coordinates like STARLOC, which corgidrp's crop keeps in step; -999 means unset), else CRPIX for L3+."""
+    for kx, ky, src in (("STARLOCX", "STARLOCY", "STARLOCX/Y"), ("EACQ_COL", "EACQ_ROW", "EACQ_COL/ROW")):
+        x, y = header.get(kx), header.get(ky)
+        try:
+            if x is not None and y is not None:
+                fx, fy = float(x), float(y)
+                if math.isfinite(fx) and math.isfinite(fy) and fx != -999.0 and fy != -999.0:
+                    return StarInfo(fx, fy, src)
+        except (TypeError, ValueError):
+            pass
     if data_level(header) in ("L3", "L4", "TDA") and "CRPIX1" in header and "CRPIX2" in header:
         try:
             return StarInfo(float(header["CRPIX1"]) - 1.0, float(header["CRPIX2"]) - 1.0, "CRPIX1/2")

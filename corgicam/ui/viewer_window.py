@@ -55,6 +55,7 @@ HELP_TEXT = """<h3>Mouse</h3>
 <tr><td><b>. / ,</b></td><td>next / previous slice of a cube (or drag the slider on the image's left edge)</td></tr>
 <tr><td><b>R</b></td><td>set the Δx, Δy reference at the cursor (Overlay menu: back to the star)</td></tr>
 <tr><td><b>C</b> / <b>D</b> / <b>I</b></td><td>crosshair / DQ overlay / invert colours</td></tr>
+<tr><td><b>W</b></td><td>working angles: the coronagraph's IWA and OWA about the star</td></tr>
 <tr><td><b>S</b> / <b>O</b></td><td>Display controls / Overlay toggles (compass roses, star, regions, DQ…) in panels over the image</td></tr>
 <tr><td><b>H</b> / <b>L</b> / <b>T</b></td><td>header / files / cuts window (drag one to an edge of the viewer to snap it in)</td></tr>
 <tr><td><b>J</b></td><td>recipe window: the corgidrp recipe(s) recorded in the header, as colour-coded JSON</td></tr>
@@ -235,7 +236,7 @@ class ViewerWindow(ThemedWindow):
             c, sc = pane.canvas, src.canvas
             c.set_mode(sc.mode)
             c.set_overlays(show_crosshair=sc.show_crosshair, show_star=sc.show_star, show_regions=sc.show_regions, show_dq=sc.show_dq,
-                           show_compass_sky=sc.show_compass_sky, show_compass_det=sc.show_compass_det)
+                           show_compass_sky=sc.show_compass_sky, show_compass_det=sc.show_compass_det, show_working=sc.show_working)
             c.set_dq_layers(sc.dq_layers)
             c.set_reference(sc.reference)
         pane.canvas.set_display(pane.display)
@@ -427,7 +428,7 @@ class ViewerWindow(ThemedWindow):
         self.overlay_toggles: dict[str, QtWidgets.QToolButton] = {}
         toggles = (("crosshair", "Crosshair", self.a_crosshair), ("star", "Star", self.a_star), ("regions", "Regions", self.a_regions),
                    ("dq", "DQ", self.a_dq), ("sky", "Sky N/E", self.a_compass_sky), ("det", "Detector X/Y", self.a_compass_det),
-                   ("readout", "Readout", self.a_pill), ("onebased", "1-based", self.a_onebased))
+                   ("working", "IWA/OWA", self.a_working), ("readout", "Readout", self.a_pill), ("onebased", "1-based", self.a_onebased))
         for col, (key, text, action) in enumerate(toggles):
             b = QtWidgets.QToolButton()
             b.setProperty("role", "overlay_toggle")
@@ -565,6 +566,9 @@ class ViewerWindow(ThemedWindow):
                                        checkable=True, checked=True, tip="north and east arrows in the bottom-left corner, when the header has a WCS")
         self.a_compass_det = self._act("Detector compass (detector X and Y)", lambda on: self._each_canvas(lambda c: c.set_overlays(show_compass_det=on)),
                                        checkable=True, checked=True, tip="the detector's own axes in the bottom-right corner (rotated for north-up products)")
+        self.a_working = self._act("Working angles (IWA and OWA)", lambda on: self._each_canvas(lambda c: c.set_overlays(show_working=on)), "W",
+                                   checkable=True, tip="the coronagraph's inner and outer working angles about the star, from the FPAM mask, "
+                                                       "filter and plate scale (red on Band 1, blue on Band 4)")
         self.a_pill = self._act("Cursor readout on the image (when the top row is folded)", lambda _on: self._sync_pills(self._pill_pane),
                                 checkable=True, checked=True, tip="the translucent cursor readout in the image's top-left corner while the Info row is folded")
         self.a_dq_style = self._act("DQ overlay colours…", self.show_dq_dialog,
@@ -700,7 +704,8 @@ class ViewerWindow(ThemedWindow):
         o = self.add_menu("&Overlay")
         o.addAction(self.a_overlay)
         o.addSeparator()
-        for a in (self.a_crosshair, self.a_star, self.a_regions, self.a_dq, self.a_dq_style, self.a_compass_sky, self.a_compass_det, self.a_pill):
+        for a in (self.a_crosshair, self.a_star, self.a_regions, self.a_dq, self.a_dq_style, self.a_compass_sky, self.a_compass_det,
+                  self.a_working, self.a_pill):
             o.addAction(a)
         o.addSeparator()
         for a in (self.a_ref_here, self.a_ref_star):
@@ -792,7 +797,7 @@ class ViewerWindow(ThemedWindow):
             for key, act in (("viewer/panner_shown", self.a_panner), ("viewer/magnifier_shown", self.a_magnifier),
                              ("viewer/compass_sky", self.a_compass_sky), ("viewer/compass_det", self.a_compass_det),
                              ("viewer/star_shown", self.a_star), ("viewer/regions_shown", self.a_regions),
-                             ("viewer/pill_shown", self.a_pill), *self._lock_settings()):
+                             ("viewer/pill_shown", self.a_pill), ("viewer/working_shown", self.a_working), *self._lock_settings()):
                 v = s.value(key)
                 if v is not None:
                     act.setChecked(str(v).lower() in ("true", "1"))
@@ -810,7 +815,7 @@ class ViewerWindow(ThemedWindow):
         for key, act in (("viewer/panner_shown", self.a_panner), ("viewer/magnifier_shown", self.a_magnifier),
                          ("viewer/compass_sky", self.a_compass_sky), ("viewer/compass_det", self.a_compass_det),
                          ("viewer/star_shown", self.a_star), ("viewer/regions_shown", self.a_regions),
-                             ("viewer/pill_shown", self.a_pill), *self._lock_settings()):
+                             ("viewer/pill_shown", self.a_pill), ("viewer/working_shown", self.a_working), *self._lock_settings()):
             s.setValue(key, act.isChecked())
         for d in (self.dock_header, self.dock_files, self.dock_cuts):
             d.close()

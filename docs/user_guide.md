@@ -63,7 +63,7 @@ target), layer (with the cube slice) and RA/Dec when the header has a celestial 
 the cursor: X, Y (0-based, numpy `arr[y, x]`; Overlay > FITS 1-based to switch), the value, ERR and
 DQ (value and decoded corgidrp flags) under it. The third measures from the reference point: Δx, Δy
 in pixels, r in pixels, mas (from `PLTSCALE`, default 21.8 mas/px) and λ/D (from the CFAM filter),
-the position angle, and what the reference is: the star (`STARLOCX/Y`), a point set with `R` at the
+the position angle, and what the reference is: the star (`STARLOCX/Y`, or `EACQ_COL/ROW` without them), a point set with `R` at the
 cursor (Shift+R goes back to the star), or the image centre when there is no star.
 
 ## Header window
@@ -120,7 +120,7 @@ Click the **Overlay** tab beside the Display one at the centre of the colour bar
 for a panel of toggle buttons: Crosshair, Star, Regions, DQ, Sky N/E, Detector X/Y, Readout (the cursor readout that floats on the image while the top row is folded) and 1-based,
 plus buttons for the DQ colours window and the Δ reference. The Overlay menu has the same items.
 
-Star marker at `STARLOCX/Y` (or CRPIX for L3+ products), detector regions on full 1200x2200 /
+Star marker at `STARLOCX/Y` (else the acquisition position `EACQ_COL/ROW`, else CRPIX for L3+ products), detector regions on full 1200x2200 /
 2200x2200 frames (image area, prescan, parallel and serial overscan), crosshair (`C`), and the
 **DQ overlay** (`D`): every flagged pixel painted in the colour of its flag.
 
@@ -130,7 +130,11 @@ at the star; it is hidden when there is no WCS (corgidrp's all-zero placeholder 
 as none). Bottom right, in amber, the **detector** rose: the detector's own +X and +Y. Up to L2b
 those are the image axes; from L3 corgidrp's north-up step has rotated the field and records the
 angle only in a HISTORY line ("FoV rotated by … deg counterclockwise"), which corgicam reads, so
-the rose shows where the detector axes went. Both roses follow the view's rotation and flips, and their letters are buttons: click N, E, X or Y to rotate
+the rose shows where the detector axes went. **Working angles** (`W`, the IWA/OWA toggle in the Overlay popover; off by default) draw the coronagraph's inner and
+outer working angles about the star: circles for the HLC and SPC wide-FOV masks, the 65° bowtie wedges for the SPC
+spectroscopy masks (about the dispersion axis, or across it for the rotated ones), labelled in λ/D. The radii come
+from the FPAM mask (IWA and OWA in λ/D), the filter (λ/D in mas) and the plate scale. They are red on the blue
+Band 1 map and blue on the red Band 4 map. Both roses follow the view's rotation and flips, and their letters are buttons: click N, E, X or Y to rotate
 the view so that axis points straight up (any angle, not only multiples of 90°; Zoom > Reset orientation undoes it). Overlay > "DQ overlay
 colours…" opens a small window with one row per corgidrp flag bit (bad pixel, replaced value, hot
 pixel, saturated, non-linear, cosmic ray, too bright for photon counting, …, plus "other flags" for
