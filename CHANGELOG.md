@@ -39,6 +39,7 @@ list with LRU cache; five themes; xpra remote recipe; 20 offscreen tests.
 - A **Recipe** window (`J`, Recipe button, Panels menu): the corgidrp recipe(s) in the header (`RECIPE`, `RECIPE2`...,
   `NRECIPES`) as colour-coded JSON, one tab per recipe with name and inputs and the steps as corgidrp_gui-style boxes (click one to jump to it); Copy JSON and Save as…;
   `core/recipes.py`, `ui/recipe_window.py`.
+- The Overlay popover's Readout toggle turns the floating cursor readout (folded top row) off and on.
 - The instrument strip keeps its cells at full size and scrolls sideways when the viewer is too narrow.
 - An **Overlay** popover (`O`) beside the Display one: toggle buttons for crosshair, star, regions, DQ, the two
   compass roses and 1-based coordinates, plus the DQ colours and Δ reference buttons.

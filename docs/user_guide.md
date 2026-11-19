@@ -117,7 +117,7 @@ remembered.
 
 ## Overlays
 Click the **Overlay** tab beside the Display one at the centre of the colour bar (or press `O`)
-for a panel of toggle buttons: Crosshair, Star, Regions, DQ, Sky N/E, Detector X/Y and 1-based,
+for a panel of toggle buttons: Crosshair, Star, Regions, DQ, Sky N/E, Detector X/Y, Readout (the cursor readout that floats on the image while the top row is folded) and 1-based,
 plus buttons for the DQ colours window and the Δ reference. The Overlay menu has the same items.
 
 Star marker at `STARLOCX/Y` (or CRPIX for L3+ products), detector regions on full 1200x2200 /

@@ -159,6 +159,7 @@ class ViewerWindow(ThemedWindow):
         self.frame_list.open_in_pane_requested.connect(self.open_in_new_pane)
         self.dq_dialog: DQOverlayDialog | None = None
         self.recipe_window: RecipeWindow | None = None
+        self._pill_pane: ViewPane | None = None
         self.dock_files = self._dock("Files", self.frame_list, "dockFiles", QtCore.QSize(460, 520))
 
         # cuts + statistics: a third dock window, the plot above the statistics (tall, like the header)
@@ -411,7 +412,7 @@ class ViewerWindow(ThemedWindow):
         self.overlay_toggles: dict[str, QtWidgets.QToolButton] = {}
         toggles = (("crosshair", "Crosshair", self.a_crosshair), ("star", "Star", self.a_star), ("regions", "Regions", self.a_regions),
                    ("dq", "DQ", self.a_dq), ("sky", "Sky N/E", self.a_compass_sky), ("det", "Detector X/Y", self.a_compass_det),
-                   ("onebased", "1-based", self.a_onebased))
+                   ("readout", "Readout", self.a_pill), ("onebased", "1-based", self.a_onebased))
         for col, (key, text, action) in enumerate(toggles):
             b = QtWidgets.QToolButton()
             b.setProperty("role", "overlay_toggle")
@@ -549,6 +550,8 @@ class ViewerWindow(ThemedWindow):
                                        checkable=True, checked=True, tip="north and east arrows in the bottom-left corner, when the header has a WCS")
         self.a_compass_det = self._act("Detector compass (detector X and Y)", lambda on: self._each_canvas(lambda c: c.set_overlays(show_compass_det=on)),
                                        checkable=True, checked=True, tip="the detector's own axes in the bottom-right corner (rotated for north-up products)")
+        self.a_pill = self._act("Cursor readout on the image (when the top row is folded)", lambda _on: self._sync_pills(self._pill_pane),
+                                checkable=True, checked=True, tip="the translucent cursor readout in the image's top-left corner while the Info row is folded")
         self.a_dq_style = self._act("DQ overlay colours…", self.show_dq_dialog,
                                     tip="which DQ flags are drawn, in which colour and how opaque")
         self.a_ref_here = self._act("Set Δ reference at cursor", self.set_reference_at_cursor, "R",
@@ -680,7 +683,7 @@ class ViewerWindow(ThemedWindow):
         o = self.add_menu("&Overlay")
         o.addAction(self.a_overlay)
         o.addSeparator()
-        for a in (self.a_crosshair, self.a_star, self.a_regions, self.a_dq, self.a_dq_style, self.a_compass_sky, self.a_compass_det):
+        for a in (self.a_crosshair, self.a_star, self.a_regions, self.a_dq, self.a_dq_style, self.a_compass_sky, self.a_compass_det, self.a_pill):
             o.addAction(a)
         o.addSeparator()
         for a in (self.a_ref_here, self.a_ref_star):
@@ -770,7 +773,8 @@ class ViewerWindow(ThemedWindow):
                              ("viewer/panner_shown", self.a_panner), ("viewer/magnifier_shown", self.a_magnifier),
                              ("viewer/display_open", self.a_display), ("viewer/overlay_open", self.a_overlay),
                              ("viewer/compass_sky", self.a_compass_sky), ("viewer/compass_det", self.a_compass_det),
-                             ("viewer/star_shown", self.a_star), ("viewer/regions_shown", self.a_regions), *self._lock_settings()):
+                             ("viewer/star_shown", self.a_star), ("viewer/regions_shown", self.a_regions),
+                             ("viewer/pill_shown", self.a_pill), *self._lock_settings()):
                 v = s.value(key)
                 if v is not None:
                     act.setChecked(str(v).lower() in ("true", "1"))
@@ -789,7 +793,8 @@ class ViewerWindow(ThemedWindow):
                          ("viewer/panner_shown", self.a_panner), ("viewer/magnifier_shown", self.a_magnifier),
                          ("viewer/display_open", self.a_display), ("viewer/overlay_open", self.a_overlay),
                          ("viewer/compass_sky", self.a_compass_sky), ("viewer/compass_det", self.a_compass_det),
-                         ("viewer/star_shown", self.a_star), ("viewer/regions_shown", self.a_regions), *self._lock_settings()):
+                         ("viewer/star_shown", self.a_star), ("viewer/regions_shown", self.a_regions),
+                             ("viewer/pill_shown", self.a_pill), *self._lock_settings()):
             s.setValue(key, act.isChecked())
         for d in (self.dock_header, self.dock_files, self.dock_cuts):
             d.close()
@@ -1226,9 +1231,10 @@ class ViewerWindow(ThemedWindow):
                     p.canvas.set_mirror((x, y) if same else None)
 
     def _sync_pills(self, pane: ViewPane | None = None) -> None:
-        """While the top row is folded, the cursor readout floats on the hovered pane; otherwise no pill anywhere."""
+        """While the top row is folded (and the Readout overlay is on), the cursor readout floats on the hovered pane."""
+        self._pill_pane = pane
         text = ""
-        if pane is not None and not self.sec_top.is_open():
+        if pane is not None and not self.sec_top.is_open() and self.a_pill.isChecked():
             t = self.readout.texts()
             if t["x"]:
                 line1 = f"X {t['x']}  Y {t['y']}   {t['value']}"

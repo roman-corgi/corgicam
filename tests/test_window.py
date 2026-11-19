@@ -508,6 +508,12 @@ def test_top_row_folds_to_a_readout_pill(app, win):
     app.processEvents()
     text = win.canvas.pill.label.text()
     assert win.canvas.pill.isVisible() and text.startswith("X 41  Y 33   1.0266") and "Δ +10.0, +0.0" in text and "r 10.0 px" in text
+    win.overlay_toggles["readout"].setChecked(False)                # the Overlay popover's Readout toggle hides it
+    assert not win.a_pill.isChecked() and not win.canvas.pill.isVisible()
+    win._on_cursor(42, 33)
+    assert not win.canvas.pill.isVisible()
+    win.a_pill.setChecked(True)
+    assert win.overlay_toggles["readout"].isChecked() and win.canvas.pill.isVisible()
     win._on_cursor(-1, -1)
     assert not win.canvas.pill.isVisible()
     win.a_top.setChecked(True)

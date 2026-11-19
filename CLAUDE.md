@@ -54,7 +54,7 @@ layout, the same theme engine as `../corgidrp_gui` and `../corgisim_gui` (a copy
   `QLabel[chip=...]`; the QSS template got `QSlider`, readout, toolbar caption, `section_bar`, `collapser`, `canvas_frame`,
   `canvas_tools` and `readout_file` rules at its end.
 - The top row is `ViewerWindow.sec_top` (a CollapsibleSection); folded, `ImageCanvas.pill` (ReadoutPill, same roles as the
-  zoom tools) shows the cursor readout on the hovered pane (`_sync_pills`).
+  zoom tools) shows the cursor readout on the hovered pane (`_sync_pills`; off with `a_pill`, the Overlay popover's Readout toggle).
 - The zoom (with rotation and flips) and the − + Fit 1:1 buttons are `ImageCanvas.tools` (`ZoomTools`, roles `canvas_tools`,
   `canvas_tool_text`, `canvas_tool`), a translucent pill in the canvas's top-right corner; not in the toolbar.
 - Colour maps live in `core/stretch._ANCHORS`; "roman2" (blue) and "roman4" (red) are first, designed in OKLab (purple shadows;
