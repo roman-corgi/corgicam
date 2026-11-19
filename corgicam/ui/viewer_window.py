@@ -125,7 +125,7 @@ class ViewerWindow(ThemedWindow):
         top_body.setLayout(top)
         top.setContentsMargins(0, 0, 0, 0)
         # the whole row folds upward like the bottom sections; folded, the cursor readout floats on the image instead
-        self.sec_top = CollapsibleSection("Panner, magnifier and info", top_body, open_=True)
+        self.sec_top = CollapsibleSection("Panner, magnifier and info", top_body, open_=False)   # a first run starts with every panel folded
         self.sec_top.toggled.connect(lambda _on: self._sync_pills())
         outer.addWidget(self.sec_top)
 
@@ -605,7 +605,7 @@ class ViewerWindow(ThemedWindow):
                                    tip="toggle buttons for every overlay, in a panel over the image")
         self.overlay_popover.toggled.connect(lambda on: (self.a_overlay.blockSignals(True), self.a_overlay.setChecked(on), self.a_overlay.blockSignals(False)))
         # panels
-        self.a_top = self._act("Panner, magnifier and info row", self.sec_top.set_open, "Ctrl+P", checkable=True, checked=True,
+        self.a_top = self._act("Panner, magnifier and info row", self.sec_top.set_open, "Ctrl+P", checkable=True, checked=self.sec_top.is_open(),
                                tip="fold the top row away; the cursor readout then floats on the image")
         self.sec_top.toggled.connect(lambda on: (self.a_top.blockSignals(True), self.a_top.setChecked(on), self.a_top.blockSignals(False)))
         self.a_panner = self._act("Panner", self.sec_panner.setVisible, checkable=True, checked=True)
@@ -802,9 +802,10 @@ class ViewerWindow(ThemedWindow):
         super().closeEvent(event)
 
     def reset_layout(self) -> None:
-        for a in (self.a_panner, self.a_magnifier, self.a_top):
+        """The first-run layout: the image alone, every panel folded or hidden."""
+        for a in (self.a_panner, self.a_magnifier):
             a.setChecked(True)
-        for a in (self.a_header, self.a_files, self.a_cuts, self.a_instrument, self.a_display, self.a_overlay):
+        for a in (self.a_top, self.a_header, self.a_files, self.a_cuts, self.a_instrument, self.a_display, self.a_overlay):
             a.setChecked(False)
         for d in (self.dock_header, self.dock_files, self.dock_cuts):
             d.setFloating(True)

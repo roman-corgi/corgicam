@@ -53,7 +53,7 @@ layout, the same theme engine as `../corgidrp_gui` and `../corgisim_gui` (a copy
 - Themes: widget properties `role="section|panel|primary|readout|readout_key|readout_value|readout_block|readout_rule|tool_caption|tool_value|log|data|hint"`,
   `QLabel[chip=...]`; the QSS template got `QSlider`, readout, toolbar caption, `section_bar`, `collapser`, `canvas_frame`,
   `canvas_tools` and `readout_file` rules at its end.
-- The top row is `ViewerWindow.sec_top` (a CollapsibleSection); folded, `ImageCanvas.pill` (ReadoutPill, same roles as the
+- The top row is `ViewerWindow.sec_top` (a CollapsibleSection, folded on a first run like every panel; `reset_layout` is the first-run layout); folded, `ImageCanvas.pill` (ReadoutPill, same roles as the
   zoom tools) shows the cursor readout on the hovered pane (`_sync_pills`; off with `a_pill`, the Overlay popover's Readout toggle).
 - The zoom (with rotation and flips) and the − + Fit 1:1 buttons are `ImageCanvas.tools` (`ZoomTools`, roles `canvas_tools`,
   `canvas_tool_text`, `canvas_tool`), a translucent pill in the canvas's top-right corner; not in the toolbar.

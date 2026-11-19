@@ -54,7 +54,7 @@ next file has the same shape.
 
 ## Info
 The top row is DS9's, and it folds upward like the bottom sections (click its bar, Ctrl+P, or
-Panels menu); folded, the cursor readout (X, Y, value, ERR, DQ, Δ, r, PA) floats on the image under
+Panels menu). A first run starts with it folded, like every other panel, so the window is the image alone; folded, the cursor readout (X, Y, value, ERR, DQ, Δ, r, PA) floats on the image under
 the mouse instead. Open, it holds the **Panner** (whole image, visible area outlined; click or drag it), the
 **Magnifier** (pixels around the cursor; `C` toggles a crosshair) and **Info**, three blocks of
 key/value rows with the file name on its title bar (long names are elided in the middle; the full
@@ -154,7 +154,7 @@ shows.
 ## Panels and themes
 The Panels menu toggles the Header, Files and Cuts windows, the Panner and Magnifier, the
 display popover and the instrument strip; what is open, and where the windows are (floating or
-snapped in), is remembered (Panels > Reset layout floats the windows and folds the sections). The
+snapped in), is remembered (Panels > Reset layout returns to the first-run layout: windows floating and hidden, sections folded). The
 **Files** window lists the opened files with their level, mode, filter, DPAM, exposure and shape:
 **Open folder…** replaces the list with that folder's FITS files (the folder is shown beside the
 button), **Add files…** adds to it, the filter box narrows it, Delete removes rows. A click shows

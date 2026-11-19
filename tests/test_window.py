@@ -498,6 +498,9 @@ def test_top_row_folds_to_a_readout_pill(app, win):
     win.set_pane_count(1)
     win.show_frame(0)
     app.processEvents()
+    assert not win.sec_top.is_open() and not win.a_top.isChecked()        # a first run starts with every panel folded
+    win.a_top.setChecked(True)
+    app.processEvents()
     assert win.sec_top.is_open() and win.a_top.isChecked()
     win._on_cursor(41, 33)
     assert not win.canvas.pill.isVisible()                      # open row: no pill
