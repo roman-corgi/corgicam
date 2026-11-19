@@ -765,13 +765,13 @@ class ViewerWindow(ThemedWindow):
                 self.restoreGeometry(geo)
             state = s.value("viewer/state")
             if state:
-                self.restoreState(state)      # dock positions, floating or snapped in
+                self.restoreState(state)      # dock positions and sizes, floating or snapped in
+            for d in (self.dock_header, self.dock_files, self.dock_cuts):
+                d.hide()                      # every launch starts with the panels closed, whatever was open last time
             raw = s.value("viewer/dq_layers")
             if raw:
                 self._each_canvas(lambda c: c.set_dq_layers(dqstyle.from_list(json.loads(str(raw)))))
-            for key, act in (("viewer/instrument_open", self.a_instrument), ("viewer/top_open", self.a_top),
-                             ("viewer/panner_shown", self.a_panner), ("viewer/magnifier_shown", self.a_magnifier),
-                             ("viewer/display_open", self.a_display), ("viewer/overlay_open", self.a_overlay),
+            for key, act in (("viewer/panner_shown", self.a_panner), ("viewer/magnifier_shown", self.a_magnifier),
                              ("viewer/compass_sky", self.a_compass_sky), ("viewer/compass_det", self.a_compass_det),
                              ("viewer/star_shown", self.a_star), ("viewer/regions_shown", self.a_regions),
                              ("viewer/pill_shown", self.a_pill), *self._lock_settings()):
@@ -789,9 +789,7 @@ class ViewerWindow(ThemedWindow):
         s = self._settings()
         s.setValue("viewer/geometry", self.saveGeometry())
         s.setValue("viewer/state", self.saveState())
-        for key, act in (("viewer/instrument_open", self.a_instrument), ("viewer/top_open", self.a_top),
-                         ("viewer/panner_shown", self.a_panner), ("viewer/magnifier_shown", self.a_magnifier),
-                         ("viewer/display_open", self.a_display), ("viewer/overlay_open", self.a_overlay),
+        for key, act in (("viewer/panner_shown", self.a_panner), ("viewer/magnifier_shown", self.a_magnifier),
                          ("viewer/compass_sky", self.a_compass_sky), ("viewer/compass_det", self.a_compass_det),
                          ("viewer/star_shown", self.a_star), ("viewer/regions_shown", self.a_regions),
                              ("viewer/pill_shown", self.a_pill), *self._lock_settings()):
@@ -1256,7 +1254,9 @@ class ViewerWindow(ThemedWindow):
         if pane is not None and pane is not self.pane:
             return
         self.stats_panel.show_stats(self.canvas.plane, box)
+        self.cuts.set_box(box)
         if box is not None and not self.dock_cuts.isVisible():
+            self.cuts.mode.setCurrentText("histogram")      # drawing a box opens the window on the box's histogram
             self.a_cuts.setChecked(True)
 
     # ------------------------------------------------------------------ dialogs

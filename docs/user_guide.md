@@ -139,7 +139,7 @@ bit. The choices are remembered; Defaults restores the standard colours at 60 %.
 
 ## Cuts and statistics
 **Cuts and statistics** is a window like the header's (`T`, the Cuts button, Panels menu; drawing
-a box opens it): it floats next to the viewer and snaps to its left or right edge. The drop-down
+a box opens it on the histogram, which covers the box while there is one): it floats next to the viewer and snaps to its left or right edge. The drop-down
 picks row cut and column cut (following the cursor; tick "freeze" and click on the image to place
 them), radial profile (azimuthal mean about the star or the image centre) or histogram within the
 display limits; "log y" for a log axis. **Statistics** below the plot: choose the Box tool in the
@@ -153,8 +153,9 @@ shows.
 
 ## Panels and themes
 The Panels menu toggles the Header, Files and Cuts windows, the Panner and Magnifier, the
-display popover and the instrument strip; what is open, and where the windows are (floating or
-snapped in), is remembered (Panels > Reset layout returns to the first-run layout: windows floating and hidden, sections folded). The
+display popover and the instrument strip. Every launch starts clean, with all of them closed; the window's
+size, where the windows go (floating or snapped in), the overlay choices and the locks are remembered
+(Panels > Reset layout closes everything again and floats the windows). The
 **Files** window lists the opened files with their level, mode, filter, DPAM, exposure and shape:
 **Open folder…** replaces the list with that folder's FITS files (the folder is shown beside the
 button), **Add files…** adds to it, the filter box narrows it, Delete removes rows. A click shows

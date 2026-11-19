@@ -567,6 +567,13 @@ class CutsPanel(QtWidgets.QWidget):
         self._pixel: tuple[int, int] | None = None
         self._star = None
         self._lo_hi = (0.0, 1.0)
+        self._box = None
+
+    def set_box(self, box) -> None:
+        """The statistics box (x0, y0, x1, y1) or None: the histogram covers it when there is one."""
+        self._box = box
+        if self.mode.currentText() == "histogram":
+            self.refresh()
 
     def _logy(self, on: bool) -> None:
         self.plot.log_y = on
@@ -612,8 +619,12 @@ class CutsPanel(QtWidgets.QWidget):
             self.plot.set_series(prof["r"], prof["mean"], f"azimuthal mean about ({xc:.1f}, {yc:.1f}) [{src}]", "r (px)")
         else:
             lo, hi = self._lo_hi
+            where = "whole plane"
+            if self._box is not None:
+                plane, (xa, ya, xb, yb) = stats.box(plane, *self._box)
+                where = f"box x {xa}..{xb}, y {ya}..{yb}"
             counts, edges = st.histogram(plane, lo, hi, 128)
-            self.plot.set_series(0.5 * (edges[1:] + edges[:-1]), counts, f"histogram within display limits [{stats.fmt(lo, 4)}, {stats.fmt(hi, 4)}]", "value")
+            self.plot.set_series(0.5 * (edges[1:] + edges[:-1]), counts, f"histogram of the {where} within display limits [{stats.fmt(lo, 4)}, {stats.fmt(hi, 4)}]", "value")
 
 
 # --------------------------------------------------------------------------- statistics

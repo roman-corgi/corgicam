@@ -109,6 +109,10 @@ def test_cursor_box_and_overlays(app, win):
     win.canvas.set_box((20, 20, 40, 40))
     app.processEvents()
     assert win.dock_cuts.isVisible() and win.dock_cuts.isFloating() and win.a_cuts.isChecked()   # drawing a box opens the cuts window
+    assert win.cuts.mode.currentText() == "histogram" and win.cuts.plot._title.startswith("histogram of the box x 20..40, y 20..40")
+    win.canvas.set_box(None)
+    assert win.cuts.plot._title.startswith("histogram of the whole plane")
+    win.canvas.set_box((20, 20, 40, 40))
     win.a_cuts.setChecked(False)
     assert not win.dock_cuts.isVisible()
     assert win.stats_panel.grid._rows["n"][1].text() == "441"
@@ -634,3 +638,27 @@ def test_recipe_window(app, win, tmp_path):
     assert w.path != path and not w.tabs.isVisible() and w.empty.isVisible() and not w.copy_btn.isEnabled()
     win.theme_changed(theming.current_theme())
     w.close()
+
+
+def test_every_launch_starts_with_panels_closed(app, sample_dir):
+    from corgicam.ui.viewer_window import ViewerWindow
+    w = ViewerWindow()
+    w.show()
+    w.open_paths([sample_dir])
+    app.processEvents()
+    for a in (w.a_top, w.a_header, w.a_files, w.a_instrument, w.a_display, w.a_overlay):
+        a.setChecked(True)
+    w.a_compass_det.setChecked(False)
+    app.processEvents()
+    assert w.dock_header.isVisible() and w.sec_top.is_open()
+    w.close()                                             # saves geometry, dock placement and the overlay toggles
+    app.processEvents()
+    w2 = ViewerWindow()
+    w2.show()
+    app.processEvents()
+    assert not w2.sec_top.is_open() and not w2.sec_instrument.is_open()
+    assert not any(d.isVisible() for d in (w2.dock_header, w2.dock_files, w2.dock_cuts))
+    assert not any(a.isChecked() for a in (w2.a_top, w2.a_header, w2.a_files, w2.a_cuts, w2.a_instrument, w2.a_display, w2.a_overlay))
+    assert not w2.a_compass_det.isChecked()                 # overlay choices are still remembered
+    w2.a_compass_det.setChecked(True)
+    w2.close()
