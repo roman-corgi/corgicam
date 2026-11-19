@@ -30,6 +30,7 @@ layout, the same theme engine as `../corgidrp_gui` and `../corgisim_gui` (a copy
     corgicam/core/instrument.py train_cells(header, shape) -> the eight optical-train cells; summary(header, shape); tables from corgisim_gui
     corgicam/core/dqstyle.py    DQLayer (bit, colour, alpha, shown) per corgidrp flag; compose(dq, layers) -> RGBA; to_list/from_list for settings
     corgicam/core/recipes.py    recipes(headers) -> Recipe(key, hdu, raw, data) from RECIPE/RECIPE<n>; tokens(obj) -> (kind, text) JSON tokens
+    corgicam/core/gaussfit.py   aperture(arr, xc, yc, r) -> box with NaN corners; fit(sub) / fit_aperture(arr, xc, yc, r) -> 2D Gaussian + bg (scipy)
     corgicam/core/compass.py    sky_axes(wcs, x, y) -> N/E unit vectors in image pixels; detector_axes(header) (corgidrp northup HISTORY line)
     corgicam/ui/panels.py       ReadoutStrip (DS9 info strip above the image), Panner, Magnifier, ColorBar, CutsPanel/ProfilePlot, StatsPanel, FrameList
     corgicam/ui/header_view.py  HeaderTable, HeaderPanel (HDU drop-down, filter, copy; tables built lazily)
@@ -77,4 +78,6 @@ layout, the same theme engine as `../corgidrp_gui` and `../corgisim_gui` (a copy
   refreshed from `show_frame` only while visible; the Recipe window recolours in `theme_changed` (its colours are inline HTML).
 - The instrument strip sits in a `QScrollArea` (`InstrumentPanel.scroll`) at its full width: a narrow window scrolls it sideways.
 - Panels that are folded must stay cheap: `HeaderPanel` and `InstrumentPanel` store the file and refresh on `showEvent`.
-- Overlay colours come from the theme palette: star = action, crosshair/regions = secondary, box/DQ = warn.
+- Overlay colours come from the theme palette: star = action, crosshair/regions = secondary, box/DQ/aperture = warn, fit ellipse = action.
+- Canvas modes are pan, box and fit (`MODES`); fit mode drags a circle (`ImageCanvas.set_aperture`, `aperture_changed` on release),
+  `ViewerWindow._refit` fits on the current plane and fills `FitPanel` (`fit_section` of the Cuts window, shown instead of `stats_section` while a fit exists; a box and a circle clear each other).

@@ -2,7 +2,7 @@
 import os
 
 import pytest
-from qtpy import QtCore, QtGui, QtWidgets
+from qtpy import QtCore, QtGui, QtTest, QtWidgets
 
 
 @pytest.fixture
@@ -662,3 +662,53 @@ def test_every_launch_starts_with_panels_closed(app, sample_dir):
     assert not w2.a_compass_det.isChecked()                 # overlay choices are still remembered
     w2.a_compass_det.setChecked(True)
     w2.close()
+
+
+def test_fit_mode_gaussian(app, win, tmp_path):
+    import math
+    import numpy as np
+    from astropy.io import fits
+    from corgicam.core import gaussfit as gf
+    yy, xx = np.mgrid[:64, :64]
+    img = (2.0 + gf.model((xx, yy), 30.0, 40.3, 21.7, 1.8, 1.8, 0.0, 0.0)).astype(np.float32)
+    h = fits.Header({"STARLOCX": 32.0, "STARLOCY": 32.0, "PLTSCALE": 21.8})
+    path = str(tmp_path / "blob_l2b.fits")
+    fits.HDUList([fits.PrimaryHDU(), fits.ImageHDU(img, header=h, name="SCI")]).writeto(path, overwrite=True)
+    win.open_paths([path])
+    win.show_frame(len(win.session.frames) - 1)
+    win.set_pane_count(1)
+    app.processEvents()
+    win.a_mode_fit.trigger()
+    assert win.canvas.mode == "fit" and not win.dock_cuts.isVisible() and not win.fit_section.isVisible()
+    c = win.canvas
+    # drag a circle: press at the centre, move out, release
+    sx, sy = c.view.image_to_screen(40.0, 22.0)
+    ex, ey = c.view.image_to_screen(46.0, 22.0)
+    QtTest.QTest.mousePress(c, QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.KeyboardModifier.NoModifier, QtCore.QPoint(int(sx), int(sy)))
+    QtTest.QTest.mouseMove(c, QtCore.QPoint(int(ex), int(ey)))
+    QtTest.QTest.mouseRelease(c, QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.KeyboardModifier.NoModifier, QtCore.QPoint(int(ex), int(ey)))
+    app.processEvents()
+    ap = c.aperture()
+    assert ap is not None and abs(ap[0] - 40) < 1 and abs(ap[1] - 22) < 1 and 5 < ap[2] < 7 and c.last_radius == ap[2]
+    res = c.fit_result
+    assert res is not None and abs(res["x"] - 40.3) < 0.05 and abs(res["y"] - 21.7) < 0.05 and abs(res["fwhm"] - gf.FWHM * 1.8) < 0.1
+    assert win.dock_cuts.isVisible() and win.fit_section.isVisible() and not win.stats_section.isVisible()   # the fit replaces Statistics
+    rows = {k: v[1].text() for k, v in win.fit_panel.grid._rows.items()}
+    assert rows["centre"].startswith("40.30, 21.70") and rows["Δ star"] == "+8.30, -10.30 px" and "mas" in rows["r, PA"]
+    assert rows["mean FWHM"].endswith("mas") and rows["fit"].startswith("ok") and rows["± centre"] != "-"
+    c.grab()                                                        # draws the circle and the FWHM ellipse
+    # a plain click reuses the last radius; Esc clears everything
+    px, py = c.view.image_to_screen(41.0, 22.0)
+    QtTest.QTest.mouseClick(c, QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.KeyboardModifier.NoModifier, QtCore.QPoint(int(px), int(py)))
+    app.processEvents()
+    assert c.aperture()[2] == ap[2] and abs(c.aperture()[0] - 41) < 1
+    QtTest.QTest.keyClick(c, QtCore.Qt.Key.Key_Escape)
+    assert c.aperture() is None and c.fit_result is None and not win.fit_section.isVisible() and win.stats_section.isVisible()
+    c.set_aperture((41.0, 22.0, 6.0))
+    c.set_box((10, 10, 20, 20))                                     # a box replaces the fit circle, and the other way round
+    assert c.aperture() is None and win.stats_section.isVisible() and not win.fit_section.isVisible()
+    c.set_aperture((41.0, 22.0, 6.0))
+    assert c.box() is None and win.fit_section.isVisible()
+    QtTest.QTest.keyClick(c, QtCore.Qt.Key.Key_Escape)
+    win.a_mode_pan.trigger()
+    win.a_cuts.setChecked(False)

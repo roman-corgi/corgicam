@@ -144,7 +144,15 @@ picks row cut and column cut (following the cursor; tick "freeze" and click on t
 them), radial profile (azimuthal mean about the star or the image centre) or histogram within the
 display limits; "log y" for a log axis. **Statistics** below the plot: choose the Box tool in the
 toolbar and drag a rectangle (Esc clears it) for n, min, max, mean, median, std, sum, MAD and the
-intensity centroid; without a box the whole plane is summarised.
+intensity centroid; without a box the whole plane is summarised. **Gaussian fit**: choose the Fit tool
+and drag a circle (press at the centre, pull out to the radius; a plain click reuses the last radius; Esc
+clears it). An elliptical 2D Gaussian plus a flat background is fitted to the pixels inside the circle (the
+corners of the bounding box are left out as NaN) and drawn as its FWHM ellipse with a cross at the fitted
+centre; the Gaussian fit block in the window lists the centre (0-based, with 1σ errors), Δ from the star
+in pixels, mas, λ/D and PA, the FWHM along the major and minor axes and their mean (mas too), the
+position angle of the major axis, peak, background, flux (volume above the background) and residual rms.
+The Gaussian fit block takes the place of Statistics while a fit exists (Esc brings Statistics back); a box and a
+fit circle replace each other. The fit is redone when the frame, layer or slice changes.
 
 ## Sequences
 Space / backspace (also PgDn / PgUp, `]` / `[`, Ctrl+Right / Ctrl+Left) step through the files; Frame >

@@ -19,7 +19,7 @@ from ..core.session import DisplaySettings
 from ..core.transform import ViewTransform, zoom_label
 from . import render
 
-MODES = ("pan", "box")
+MODES = ("pan", "box", "fit")
 ROSE_RADIUS = 34        # the compass roses' translucent disc (bottom corners)
 ROSE_ARROW = 22
 ROSE_INSET = 46
@@ -326,6 +326,7 @@ class ImageCanvas(QtWidgets.QWidget):
     cursor_moved = QtCore.Signal(int, int)        # pixel under the cursor, (-1, -1) when outside
     view_changed = QtCore.Signal()
     box_changed = QtCore.Signal(object)           # (x0, y0, x1, y1) or None
+    aperture_changed = QtCore.Signal(object)      # (xc, yc, r) in image pixels, or None; on release of a fit-mode drag
     contrast_changed = QtCore.Signal(float, float)
     frame_step = QtCore.Signal(int)               # keyboard next/previous frame
     slice_step = QtCore.Signal(int)
@@ -350,6 +351,10 @@ class ImageCanvas(QtWidgets.QWidget):
         self._cursor: tuple[int, int] | None = None
         self._box: tuple[int, int, int, int] | None = None
         self._box_anchor: tuple[int, int] | None = None
+        self._aperture: tuple[float, float, float] | None = None      # fit mode: circle centre and radius (image pixels)
+        self._ap_anchor: tuple[float, float] | None = None
+        self.last_radius = 8.0                                        # a plain click in fit mode reuses the last radius
+        self.fit_result: dict | None = None
         self.show_crosshair = False
         self.show_star = True
         self.show_regions = True
@@ -423,6 +428,23 @@ class ImageCanvas(QtWidgets.QWidget):
 
     def box(self) -> tuple[int, int, int, int] | None:
         return self._box
+
+    def set_aperture(self, ap: tuple[float, float, float] | None, emit: bool = True) -> None:
+        """The fit circle (xc, yc, r) or None; ``emit`` announces it (the window then fits inside it)."""
+        self._aperture = ap
+        if ap is None:
+            self.fit_result = None
+        if emit:
+            self.aperture_changed.emit(ap)
+        self.update()
+
+    def aperture(self) -> tuple[float, float, float] | None:
+        return self._aperture
+
+    def set_fit(self, result: dict | None) -> None:
+        """The Gaussian fitted inside the aperture (drawn as its FWHM ellipse), or None."""
+        self.fit_result = result if result and result.get("ok") else None
+        self.update()
 
     def set_overlays(self, regions=None, show_crosshair=None, show_star=None, show_regions=None, show_dq=None,
                      show_compass_sky=None, show_compass_det=None) -> None:
@@ -522,7 +544,7 @@ class ImageCanvas(QtWidgets.QWidget):
         return {
             "crosshair": QtGui.QColor(p.secondary), "star": QtGui.QColor(p.action),
             "regions": QtGui.QColor(p.secondary), "box": QtGui.QColor(p.warn), "dq": QtGui.QColor(p.warn),
-            "sky": QtGui.QColor(p.ok), "det": QtGui.QColor(p.warn),
+            "sky": QtGui.QColor(p.ok), "det": QtGui.QColor(p.warn), "fit": QtGui.QColor(p.action),
         }
 
     def zoom_text(self) -> str:
@@ -578,6 +600,16 @@ class ImageCanvas(QtWidgets.QWidget):
         self._draw_overlays(painter)
         painter.end()
 
+    def _ellipse(self, xc: float, yc: float, a: float, b: float, theta: float, n: int = 48) -> QtGui.QPolygonF:
+        """An ellipse in image coordinates (semi-axes a along theta, b across) as a screen polygon."""
+        ct, st = math.cos(theta), math.sin(theta)
+        pts = []
+        for i in range(n):
+            t = 2 * math.pi * i / n
+            u, w = a * math.cos(t), b * math.sin(t)
+            pts.append(QtCore.QPointF(*self.view.image_to_screen(xc + u * ct - w * st, yc + u * st + w * ct)))
+        return QtGui.QPolygonF(pts)
+
     def _pen(self, color: QtGui.QColor, width: float = 1.0, style=QtCore.Qt.PenStyle.SolidLine) -> QtGui.QPen:
         pen = QtGui.QPen(color, width, style)
         pen.setCosmetic(True)
@@ -616,6 +648,20 @@ class ImageCanvas(QtWidgets.QWidget):
             pts = [v.image_to_screen(x, y) for x, y in ((x0 - 0.5, y0 - 0.5), (x1 + 0.5, y0 - 0.5), (x1 + 0.5, y1 + 0.5), (x0 - 0.5, y1 + 0.5))]
             painter.setPen(self._pen(colors["box"], 1.5))
             painter.drawPolygon(QtGui.QPolygonF([QtCore.QPointF(*p) for p in pts]))
+        if self._aperture is not None:
+            xc, yc, r = self._aperture
+            painter.setPen(self._pen(colors["box"], 1.5))
+            painter.drawPolygon(self._ellipse(xc, yc, r, r, 0.0))
+            sx, sy = v.image_to_screen(xc, yc)
+            painter.drawLine(QtCore.QPointF(sx - 3, sy), QtCore.QPointF(sx + 3, sy))
+            painter.drawLine(QtCore.QPointF(sx, sy - 3), QtCore.QPointF(sx, sy + 3))
+        if self.fit_result is not None:
+            f = self.fit_result
+            painter.setPen(self._pen(colors["fit"], 1.5))
+            painter.drawPolygon(self._ellipse(f["x"], f["y"], f["fwhm_x"] / 2, f["fwhm_y"] / 2, math.radians(f["theta_deg"])))
+            sx, sy = v.image_to_screen(f["x"], f["y"])
+            painter.drawLine(QtCore.QPointF(sx - 6, sy), QtCore.QPointF(sx + 6, sy))
+            painter.drawLine(QtCore.QPointF(sx, sy - 6), QtCore.QPointF(sx, sy + 6))
         if self.show_compass_sky and self.sky_axes:
             self._draw_rose(painter, (ROSE_INSET, self.height() - ROSE_INSET), self.sky_axes, colors["sky"], "sky")
         if self.show_compass_det and self.det_axes:
@@ -766,6 +812,10 @@ class ImageCanvas(QtWidgets.QWidget):
             if px is not None:
                 self._box_anchor = px
                 self.set_box((px[0], px[1], px[0], px[1]))
+        elif event.button() == QtCore.Qt.MouseButton.LeftButton and self.mode == "fit" and self._plane is not None:
+            x, y = self.view.screen_to_image(pos.x(), pos.y())
+            self._ap_anchor = (x, y)
+            self.set_aperture((x, y, 0.0), emit=False)
 
     def mouseDoubleClickEvent(self, event):
         if event.button() == QtCore.Qt.MouseButton.LeftButton and self._plane is not None:
@@ -778,9 +828,15 @@ class ImageCanvas(QtWidgets.QWidget):
         if event.button() == QtCore.Qt.MouseButton.LeftButton and not self._moved and self._plane is not None and self.mode == "pan":
             x, y = self.view.screen_to_image(pos.x(), pos.y())
             self.clicked.emit(x, y)
+        if event.button() == QtCore.Qt.MouseButton.LeftButton and self.mode == "fit" and self._ap_anchor is not None:
+            ax, ay = self._ap_anchor
+            if self._moved and self._aperture is not None and self._aperture[2] >= 1.0:
+                self.last_radius = self._aperture[2]
+            self.set_aperture((ax, ay, self.last_radius if not self._moved else max(1.0, self._aperture[2])))
         self._drag_from = None
         self._drag_button = None
         self._box_anchor = None
+        self._ap_anchor = None
 
     def mouseMoveEvent(self, event):
         pos = self._pos(event)
@@ -805,6 +861,12 @@ class ImageCanvas(QtWidgets.QWidget):
                 yi = max(0, min(ny - 1, int(round(y))))
                 ax, ay = self._box_anchor
                 self.set_box((min(ax, xi), min(ay, yi), max(ax, xi), max(ay, yi)))
+                self._emit_cursor(pos)
+                return
+            if btn == QtCore.Qt.MouseButton.LeftButton and self.mode == "fit" and self._ap_anchor is not None:
+                x, y = self.view.screen_to_image(pos.x(), pos.y())
+                ax, ay = self._ap_anchor
+                self.set_aperture((ax, ay, math.hypot(x - ax, y - ay)), emit=False)
                 self._emit_cursor(pos)
                 return
             if btn in (QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.MouseButton.MiddleButton) and self._plane is not None:
@@ -864,6 +926,7 @@ class ImageCanvas(QtWidgets.QWidget):
             self.slice_step.emit(-1)
         elif k == K.Key_Escape:
             self.set_box(None)
+            self.set_aperture(None)
         else:
             super().keyPressEvent(event)
             return

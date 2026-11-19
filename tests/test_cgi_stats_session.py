@@ -204,3 +204,24 @@ def test_recipes_and_tokens():
     assert kinds == {"punct", "ws", "key", "string", "number", "bool"}
     assert ("number", "1.5") in toks and ("bool", "false") in toks and ("key", '"steps"') in toks
     assert ("null", "null") in rc.tokens(r2) and rc.text({}) == "{}" and rc.text([]) == "[]"
+
+
+def test_gaussfit_in_aperture():
+    import math
+    from corgicam.core import gaussfit as gf
+    yy, xx = np.mgrid[:60, :60]
+    img = 3.0 + 0.2 * np.random.default_rng(2).normal(size=(60, 60))
+    img += gf.model((xx, yy), 25.0, 30.4, 27.6, 2.0, 1.4, math.radians(40), 0.0)
+    sub, x0, y0 = gf.aperture(img, 31, 28, 7)
+    assert sub.shape == (15, 15) and (x0, y0) == (24, 21) and np.isnan(sub[0, 0]) and np.isfinite(sub[7, 7])   # corners NaN
+    res = gf.fit_aperture(img, 31, 28, 7)
+    assert res["ok"] and res["aperture"] == (31.0, 28.0, 7.0) and res["n"] == int(np.isfinite(sub).sum())
+    assert abs(res["x"] - 30.4) < 0.05 and abs(res["y"] - 27.6) < 0.05 and abs(res["bg"] - 3.0) < 0.1
+    assert abs(res["fwhm_x"] - gf.FWHM * 2.0) < 0.15 and abs(res["fwhm_y"] - gf.FWHM * 1.4) < 0.15 and abs(res["theta_deg"] - 40) < 3
+    assert abs(res["flux"] - 2 * math.pi * 25 * 2.0 * 1.4) / res["flux"] < 0.05 and res["x_err"] < 0.05
+    assert not gf.fit_aperture(np.zeros((20, 20)), 10, 10, 5)["ok"]                  # flat: no peak
+    assert "too few" in gf.fit_aperture(img, 0, 0, 1)["message"]                       # a corner clip leaves too few pixels
+    # the major axis is reported first whichever way the blob is elongated
+    tall = gf.model((xx, yy), 10.0, 30, 30, 1.2, 2.5, 0.0, 1.0)
+    r2 = gf.fit_aperture(tall, 30, 30, 8)
+    assert r2["ok"] and r2["fwhm_x"] > r2["fwhm_y"] and abs(abs(r2["theta_deg"]) - 90) < 3

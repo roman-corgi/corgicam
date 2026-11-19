@@ -661,6 +661,66 @@ class StatsPanel(QtWidgets.QWidget):
         self.grid.set("centroid", f"{cen[0]:.2f}, {cen[1]:.2f}" if cen else "-")
 
 
+# --------------------------------------------------------------------------- gaussian fit
+class FitPanel(QtWidgets.QWidget):
+    """The 2D Gaussian fitted inside the fit-mode aperture (``core/gaussfit``); shown in the Cuts window."""
+
+    KEYS = ["Aperture", "fit", "centre", "± centre", "Δ star", "r, PA", "FWHM", "± FWHM", "mean FWHM", "PA", "peak", "amplitude",
+            "background", "flux", "residual"]
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.hint = QtWidgets.QLabel("Fit mode: drag a circle on the image (a click reuses the last radius; Esc clears it). "
+                                     "An elliptical Gaussian plus a flat background is fitted to the pixels inside the circle.")
+        self.hint.setWordWrap(True)
+        self.hint.setProperty("role", "muted")
+        lay.addWidget(self.hint)
+        self.grid = KeyValueGrid(keys=self.KEYS)
+        lay.addWidget(self.grid)
+        lay.addStretch(1)
+        self.result: dict | None = None
+
+    def show_fit(self, res: dict | None, star=None, header=None) -> None:
+        self.result = res
+        g = self.grid
+        g.clear_values()
+        if not res:
+            return
+        xc, yc, r = res.get("aperture", (0.0, 0.0, 0.0))
+        g.set("Aperture", f"{xc:.1f}, {yc:.1f}  r {r:.1f} px")
+        if not res.get("ok"):
+            g.set("fit", res.get("message", "failed"))
+            return
+        g.set("fit", f"ok, {res.get('n', 0)} px")
+        g.set("centre", f"{res['x']:.2f}, {res['y']:.2f}", "0-based pixel coordinates of the fitted peak")
+        g.set("± centre", f"{res['x_err']:.2f}, {res['y_err']:.2f}" if "x_err" in res else "-", "1σ from the fit covariance")
+        sep = cgi.separation(res["x"], res["y"], star, header) if star is not None and header is not None else None
+        if sep:
+            g.set("Δ star", f"{sep['dx']:+.2f}, {sep['dy']:+.2f} px")
+            text = f"{sep['r_mas']:.1f} mas"
+            if "r_lod" in sep:
+                text += f" = {sep['r_lod']:.2f} λ/D"
+            g.set("r, PA", text + f",  PA {sep['pa_deg']:.1f}°")
+        else:
+            g.set("Δ star", "-")
+            g.set("r, PA", "-")
+        g.set("FWHM", f"{res['fwhm_x']:.2f} x {res['fwhm_y']:.2f} px", "along the major and minor axes")
+        g.set("± FWHM", f"{res['fwhm_x_err']:.2f}, {res['fwhm_y_err']:.2f}" if "fwhm_x_err" in res else "-")
+        mas, _src = cgi.platescale_mas(header) if header is not None else (None, "")
+        mean = f"{res['fwhm']:.2f} px"
+        if mas:
+            mean += f" = {res['fwhm'] * mas:.1f} mas"
+        g.set("mean FWHM", mean, "geometric mean of the two axes")
+        g.set("PA", f"{res['theta_deg']:+.1f}°", "major axis, counter-clockwise from +x")
+        g.set("peak", stats.fmt(res["peak"]), "amplitude + background")
+        g.set("amplitude", stats.fmt(res["amp"]))
+        g.set("background", stats.fmt(res["bg"]))
+        g.set("flux", stats.fmt(res["flux"]), "volume of the Gaussian above the background (2π A σx σy)")
+        g.set("residual", f"rms {stats.fmt(res['rms'])}")
+
+
 # --------------------------------------------------------------------------- frame list
 class _FileTree(QtWidgets.QTreeWidget):
     """The list itself: a right-click opens the menu for the row under the mouse without making it current

@@ -19,7 +19,7 @@ import os
 from qtpy import QtCore, QtGui, QtWidgets
 
 from .. import theming
-from ..core import cgi, dqstyle
+from ..core import cgi, dqstyle, gaussfit
 from ..core import stretch as st
 from ..core.session import Session
 from .base import ThemedWindow
@@ -29,7 +29,7 @@ from .recipe_window import RecipeWindow
 from .header_view import HeaderPanel
 from .instrument_panel import InstrumentPanel
 from .pane import PaneGrid, ViewPane
-from .panels import ColorBar, CutsPanel, FrameList, Magnifier, Panner, ReadoutStrip, StatsPanel
+from .panels import ColorBar, CutsPanel, FitPanel, FrameList, Magnifier, Panner, ReadoutStrip, StatsPanel
 from .widgets.collapsible import CollapsibleSection
 from .widgets.docks import DockSnapper, DockTitleBar
 from .widgets.popover import Popover
@@ -38,7 +38,7 @@ from .widgets.themed import Panel, SectionLabel, section
 MAX_RECENT = 12
 HELP_TEXT = """<h3>Mouse</h3>
 <table>
-<tr><td><b>left drag</b></td><td>pan (pan mode) / draw a statistics box (box mode)</td></tr>
+<tr><td><b>left drag</b></td><td>pan (pan mode) / draw a statistics box (box mode) / draw a circular aperture for a Gaussian fit (fit mode; a click reuses the last radius)</td></tr>
 <tr><td><b>middle drag</b></td><td>pan</td></tr>
 <tr><td><b>right drag</b></td><td>contrast (up/down) and bias (left/right), as in DS9</td></tr>
 <tr><td><b>wheel</b></td><td>zoom about the cursor</td></tr>
@@ -60,7 +60,7 @@ HELP_TEXT = """<h3>Mouse</h3>
 <tr><td><b>J</b></td><td>recipe window: the corgidrp recipe(s) recorded in the header, as colour-coded JSON</td></tr>
 <tr><td><b>Ctrl+N</b> / <b>Ctrl+Shift+W</b></td><td>add a pane of the same file, then pick its extension in the pane's drop-down (or its slice, or another file) / remove the current pane</td></tr>
 <tr><td><b>Shift+E</b></td><td>a cube's slices side by side (View menu: more tilings and the locks)</td></tr>
-<tr><td><b>Esc</b></td><td>clear the statistics box</td></tr>
+<tr><td><b>Esc</b></td><td>clear the statistics box and the fit aperture</td></tr>
 <tr><td><b>Delete</b> (file list)</td><td>remove selected files from the list</td></tr>
 </table>
 <p>Coordinates are 0-based (numpy <code>arr[y, x]</code>, corgidrp's STARLOCX/Y convention); toggle FITS 1-based under Overlay.</p>
@@ -174,9 +174,21 @@ class ViewerWindow(ThemedWindow):
         rule.setProperty("role", "readout_rule")
         rule.setFixedHeight(1)
         cl.addWidget(rule)
-        cl.addWidget(section("Statistics", self.stats_panel))
+        self.stats_section = section("Statistics", self.stats_panel)
+        cl.addWidget(self.stats_section)
+        self.fit_panel = FitPanel()
+        self.fit_section = section("Gaussian fit", self.fit_panel)     # shown instead of Statistics while a fit exists
+        self.fit_section.setVisible(False)
+        cl.addWidget(self.fit_section)
         self.cuts.setMinimumHeight(220)
-        self.dock_cuts = self._dock("Cuts and statistics", cuts_body, "dockCuts", QtCore.QSize(480, 640))
+        cuts_scroll = QtWidgets.QScrollArea()                # a short window scrolls instead of squeezing the rows
+        cuts_scroll.setWidget(cuts_body)
+        cuts_scroll.setWidgetResizable(True)
+        cuts_scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+        cuts_scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        cuts_scroll.viewport().setAutoFillBackground(False)
+        cuts_body.setAutoFillBackground(False)
+        self.dock_cuts = self._dock("Cuts and statistics", cuts_scroll, "dockCuts", QtCore.QSize(480, 640))
 
         # --- bottom: instrument configuration (folds)
         self.instrument = InstrumentPanel()
@@ -229,6 +241,7 @@ class ViewerWindow(ThemedWindow):
         c.cursor_moved.connect(lambda x, y, p=pane: self._on_cursor(x, y, p))
         c.view_changed.connect(lambda p=pane: self._on_view_changed(p))
         c.box_changed.connect(lambda box, p=pane: self._on_box(box, p))
+        c.aperture_changed.connect(lambda ap, p=pane: self._on_aperture(ap, p))
         c.contrast_changed.connect(lambda ct, b, p=pane: self._on_contrast(ct, b, p))
         c.frame_step.connect(lambda d, p=pane: (self.set_current_pane(p), self.step_frame(d)))
         c.slice_step.connect(lambda d, p=pane: (self.set_current_pane(p), self.step_slice(d)))
@@ -561,11 +574,13 @@ class ViewerWindow(ThemedWindow):
         self.a_onebased = self._act("FITS 1-based coordinates", self._set_one_based, checkable=True)
         self.a_mode_pan = self._act("Pan", None, checkable=True, checked=True, tip="left drag pans")
         self.a_mode_box = self._act("Box", None, checkable=True, tip="left drag draws a statistics box")
+        self.a_mode_fit = self._act("Fit", None, checkable=True,
+                                    tip="left drag draws a circular aperture (a click reuses the last radius); a 2D Gaussian is fitted inside it")
         grp = QtGui.QActionGroup(self)
         grp.setExclusive(True)
-        for a in (self.a_mode_pan, self.a_mode_box):
+        for a in (self.a_mode_pan, self.a_mode_box, self.a_mode_fit):
             grp.addAction(a)
-        grp.triggered.connect(lambda a: self._each_canvas(lambda c: c.set_mode("box" if a is self.a_mode_box else "pan")))
+        grp.triggered.connect(lambda a: self._each_canvas(lambda c: c.set_mode({self.a_mode_box: "box", self.a_mode_fit: "fit"}.get(a, "pan"))))
         # panes and locks (View menu)
         self.a_add_pane = self._act("Add pane", self.add_pane, "Ctrl+N",
                                     tip="another pane of the current file: pick its extension in the pane's drop-down, or its slice, or another file")
@@ -728,6 +743,7 @@ class ViewerWindow(ThemedWindow):
         tb.addSeparator()
         tb.addAction(self.a_mode_pan)
         tb.addAction(self.a_mode_box)
+        tb.addAction(self.a_mode_fit)
         spacer = QtWidgets.QWidget()
         spacer.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Preferred)
         tb.addWidget(spacer)
@@ -994,6 +1010,7 @@ class ViewerWindow(ThemedWindow):
         self.stats_panel.show_stats(plane, pane.canvas.box())
         self._update_dq_counts()
         self._update_recipe_window()
+        self._refit()
         self.sync_display_controls()
         self._show_limit_values(lo, hi)
         self.colorbar.update()
@@ -1255,8 +1272,35 @@ class ViewerWindow(ThemedWindow):
             return
         self.stats_panel.show_stats(self.canvas.plane, box)
         self.cuts.set_box(box)
+        if box is not None and self.canvas.aperture() is not None:
+            self.canvas.set_aperture(None)                   # one region at a time: a box replaces the fit circle
         if box is not None and not self.dock_cuts.isVisible():
             self.cuts.mode.setCurrentText("histogram")      # drawing a box opens the window on the box's histogram
+            self.a_cuts.setChecked(True)
+
+    def _on_aperture(self, ap, pane: ViewPane | None = None) -> None:
+        """Fit mode: a circle was drawn (or cleared) on ``pane``; fit a Gaussian inside it and show the result."""
+        if pane is not None and pane is not self.pane:
+            return
+        if ap is not None and self.canvas.box() is not None:
+            self.canvas.set_box(None)                        # ... and a fit circle replaces the box
+        self._refit(open_window=ap is not None)
+
+    def _refit(self, open_window: bool = False) -> None:
+        """Fit inside the current pane's aperture on its current plane (after a frame, layer or slice change too)."""
+        c = self.canvas
+        ap, plane = c.aperture(), c.plane
+        if ap is None or plane is None:
+            c.set_fit(None)
+            self.fit_section.setVisible(False)
+            self.stats_section.setVisible(True)
+            return
+        res = gaussfit.fit_aperture(plane, *ap)
+        c.set_fit(res)
+        self.fit_panel.show_fit(res, self.pane.star(), self.pane.frame.header if self.pane.frame is not None else None)
+        self.stats_section.setVisible(False)
+        self.fit_section.setVisible(True)
+        if open_window and not self.dock_cuts.isVisible():
             self.a_cuts.setChecked(True)
 
     # ------------------------------------------------------------------ dialogs
