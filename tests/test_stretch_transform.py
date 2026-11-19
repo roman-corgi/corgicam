@@ -40,7 +40,7 @@ def test_stretches_and_inverse():
 
 def test_roman2_is_default_and_uniform():
     from corgicam.core.session import DisplaySettings
-    assert DisplaySettings().cmap == "roman2" and st.COLORMAPS[0] == "roman2"
+    assert DisplaySettings().cmap == "auto" and st.COLORMAPS[:2] == ("roman2", "roman4")
     t = st.lut("roman2").astype(float) / 255
     # perceptually uniform: OKLab lightness within 4 % of a straight line from black to white (the 8-bit floor near black costs 3 %)
     lin = np.where(t <= 0.04045, t / 12.92, ((t + 0.055) / 1.055) ** 2.4)
@@ -50,6 +50,21 @@ def test_roman2_is_default_and_uniform():
     assert np.abs(L - x).max() < 0.04 and tuple(st.lut("roman2")[0]) == (0, 0, 0) and tuple(st.lut("roman2")[-1]) == (255, 255, 255)
     r, g, b = st.lut("roman2")[77]
     assert r > g and b > r                       # purple shadows: red above green, blue above both
+
+
+def test_roman4_is_red_with_purple_shadows():
+    t = st.lut("roman4").astype(float) / 255
+    lin = np.where(t <= 0.04045, t / 12.92, ((t + 0.055) / 1.055) ** 2.4)
+    lms = lin @ np.array([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566], [0.0883024619, 0.2817188376, 0.6299787005]]).T
+    L = np.cbrt(lms) @ np.array([0.2104542553, 0.7936177850, -0.0040720468])
+    assert np.abs(L - np.linspace(0, 1, 256)).max() < 0.13 and (np.diff(L) >= -1e-6).all()   # bent to hold the red, but monotonic
+    r, g, b = st.lut("roman4")[70]
+    assert b > g and r > 40 and b > 40           # purple shadows: blue well above green, red present
+    r, g, b = st.lut("roman4")[128]
+    assert r > 170 and g < 30 and b < 90         # a deep red core at mid lightness
+    r, g, b = st.lut("roman4")[224]
+    assert r > 240 and g < 170 and b < 120 and g > b   # still red (vermilion, not pink) at 7/8 of the scale
+    assert tuple(st.lut("roman4")[0]) == (0, 0, 0) and tuple(st.lut("roman4")[-1]) == (255, 255, 255)
 
 
 def test_roman_map_is_monotonic():

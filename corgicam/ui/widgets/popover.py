@@ -31,11 +31,13 @@ class Popover(QtWidgets.QFrame):
 
     toggled = QtCore.Signal(bool)
 
-    def __init__(self, title: str, body: QtWidgets.QWidget, anchor: QtWidgets.QWidget, container: QtWidgets.QWidget):
+    def __init__(self, title: str, body: QtWidgets.QWidget, anchor: QtWidgets.QWidget, container: QtWidgets.QWidget,
+                 align: str = "centre"):
         super().__init__(container)
         self.setProperty("role", "overlay")
         self.anchor = anchor
         self.container = container
+        self.align = align          # where the tab sits on the anchor's top edge: "centre", or "left"/"right" of centre (two popovers)
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(10, 8, 10, 8)
         lay.addWidget(body)
@@ -75,14 +77,19 @@ class Popover(QtWidgets.QFrame):
             return
         a = QtCore.QRect(self.anchor.mapTo(self.container, QtCore.QPoint(0, 0)), self.anchor.size())
         ts = self.tab.sizeHint()
-        tx = a.center().x() - ts.width() // 2
+        if self.align == "left":
+            tx = a.center().x() - ts.width() - 3
+        elif self.align == "right":
+            tx = a.center().x() + 3
+        else:
+            tx = a.center().x() - ts.width() // 2
         ty = a.top() - ts.height()
         self.tab.setGeometry(tx, max(0, ty), ts.width(), ts.height())
         self.tab.raise_()
         if self.isVisible():
             ps = self.sizeHint()
             w = min(ps.width(), self.container.width() - 8)
-            px = max(4, min(a.center().x() - w // 2, self.container.width() - w - 4))
+            px = max(4, min(self.tab.geometry().center().x() - w // 2, self.container.width() - w - 4))
             py = max(0, self.tab.y() - ps.height())
             self.setGeometry(px, py, w, ps.height())
             self.raise_()

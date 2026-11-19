@@ -165,6 +165,23 @@ def filter_info(header) -> tuple[str, float, float] | None:
     return None
 
 
+def band(header) -> int | None:
+    """The coronagraph band (1-4) of the CFAM filter in the header, or None."""
+    name = str(header.get("CFAMNAME", "")).strip().upper()
+    if name in FILTERS:
+        return FILTERS[name][0]
+    return None
+
+
+# default colour map per band: the blue "roman2" for Band 1 (and the spectroscopy bands), the soft red "roman4" for Band 4
+BAND_CMAPS: dict[int, str] = {1: "roman2", 2: "roman2", 3: "roman2", 4: "roman4"}
+
+
+def default_cmap(header) -> str:
+    """The colour map the "auto" setting resolves to for this file (Band 4 red, everything else blue)."""
+    return BAND_CMAPS.get(band(header), "roman2")
+
+
 def lambda_over_d_mas(header) -> float | None:
     info = filter_info(header)
     if info is None:

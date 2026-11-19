@@ -1,8 +1,9 @@
-"""Design the "roman2" colour map in OKLab and print its anchors for core/stretch._ANCHORS.
+"""Design the "roman2" (Band 1, blue) and "roman4" (Band 4, soft red) colour maps in OKLab and print their anchors
+for core/stretch._ANCHORS.
 
-Lightness runs linearly from black to white (perceptually uniform); the hue starts 32° on the red side
-of the Roman navy (#00276b), so the shadows lean purple, and returns to the Roman light blue (#70cbff)
-by the mid-tones. Chroma is clipped into the sRGB gamut. Usage: python tools/make_roman_cmap.py
+Lightness runs linearly from black to white (perceptually uniform) for "roman2"; "roman4" bends it to hold the red. "roman2": the hue starts 32° on the red
+side of the Roman navy (#00276b), so the shadows lean purple, and returns to the Roman light blue (#70cbff)
+by the mid-tones. "roman4": purple shadows, crimson mid-tones, a vermilion bright end, white only at the very top. Chroma is clipped into the sRGB gamut. Usage: python tools/make_roman_cmap.py [roman2|roman4]
 """
 import numpy as np
 
@@ -64,11 +65,25 @@ def roman2(shift: float = 32.0) -> np.ndarray:
                   (0.72, 0.72, 0.14, hl), (1, 1, 0, hl)])
 
 
+def roman4(shift: float = -62.0) -> np.ndarray:
+    """Red for Band 4 (Max's pick, "D4"): shadows well toward purple (``shift`` from the Roman red's hue), crimson at
+    mid lightness, then the red is *held*: lightness lags the linear ramp (by up to 0.12) through the upper half so
+    the bright end stays a vermilion red instead of fading to pink, and only the last few percent run to white."""
+    _Lr, _Cr, hr = lch(rgb_to_oklab(hexrgb("#e2433b")))
+    return build([(0, 0, 0, hr + shift), (0.26, 0.26, 0.19, hr + shift), (0.48, 0.48, 0.26, hr - 10),
+                  (0.72, 0.62, 0.27, hr + 2), (0.90, 0.78, 0.24, hr + 16), (0.97, 0.93, 0.10, hr + 22), (1, 1, 0, hr + 24)])
+
+
+MAPS = {"roman2": roman2, "roman4": roman4}
+
+
 if __name__ == "__main__":
-    table = roman2()
+    import sys
+    name = sys.argv[1] if len(sys.argv) > 1 else "roman2"
+    table = MAPS[name]()
     step = 4
     idx = list(range(0, 256, step)) + [255]
-    print('    "roman2": [')
+    print(f'    "{name}": [')
     for i in idx:
         print(f"        ({i / 255:.4f}, ({table[i, 0]}, {table[i, 1]}, {table[i, 2]})),")
     print("    ],")

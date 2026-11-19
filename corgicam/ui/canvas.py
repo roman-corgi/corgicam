@@ -7,6 +7,8 @@ detector regions of a full frame, DQ mask, the statistics box.
 """
 from __future__ import annotations
 
+import math
+
 import numpy as np
 from qtpy import QtCore, QtGui, QtWidgets
 
@@ -18,6 +20,9 @@ from ..core.transform import ViewTransform, zoom_label
 from . import render
 
 MODES = ("pan", "box")
+ROSE_RADIUS = 34        # the compass roses' translucent disc (bottom corners)
+ROSE_ARROW = 22
+ROSE_INSET = 46
 
 
 class ZoomTools(QtWidgets.QFrame):
@@ -57,6 +62,266 @@ class ZoomTools(QtWidgets.QFrame):
             self.label.setText(text)
 
 
+class ReadoutPill(QtWidgets.QFrame):
+    """Cursor readout on a translucent pill in the image's top-left corner, shown while the top panels are folded."""
+
+    def __init__(self, canvas):
+        super().__init__(canvas)
+        self.setProperty("role", "canvas_tools")
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        lay = QtWidgets.QHBoxLayout(self)
+        lay.setContentsMargins(8, 2, 8, 2)
+        self.label = QtWidgets.QLabel("")
+        self.label.setProperty("role", "canvas_tool_text")
+        lay.addWidget(self.label)
+        self.hide()
+
+    def place(self) -> None:
+        """Top-left; below the zoom tools when the two pills would overlap."""
+        canvas = self.parentWidget()
+        y = 10
+        tools = getattr(canvas, "tools", None)
+        if tools is not None and 10 + self.width() + 8 > tools.x():
+            y = tools.geometry().bottom() + 6
+        self.move(10, y)
+
+    def set_text(self, text: str) -> None:
+        if text != self.label.text():
+            self.label.setText(text)
+            self.adjustSize()
+            self.place()
+        if self.isVisible() != bool(text):
+            self.setVisible(bool(text))
+            canvas = self.parentWidget()
+            if canvas is not None and hasattr(canvas, "slicer"):
+                canvas.slicer.relayout()          # the slice slider starts below the pill while it shows
+
+
+class SliceSlider(QtWidgets.QWidget):
+    """A cube's slice axis as a translucent vertical slider on the image's left edge (hidden for 2D layers).
+
+    Painted by hand so it matches the other canvas pills: the axis name on top, a tick per slice, a knob at
+    the current slice with its label on a tag beside it, and the position ("2/7") at the bottom. Drag the
+    knob or click a tick to pick a slice, scroll to step; ``slice_requested`` carries the index. The tag
+    sits outside the pill, so mouse events there are passed on to the canvas.
+    """
+
+    slice_requested = QtCore.Signal(int)
+
+    PILL_W = 30
+    MARGIN = 8
+    KNOB_R = 6
+
+    def __init__(self, canvas):
+        super().__init__(canvas)
+        self.setMouseTracking(True)
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        self.axis = ""
+        self.labels: list[str] = []
+        self.index = 0
+        self.n = 1
+        self._hover: int | None = None
+        self._dragging = False
+        self.hide()
+
+    # ------------------------------------------------------------------ state
+    def set_axis(self, axis: str, labels: list[str], n: int, index: int) -> None:
+        """Show the slider for an axis of ``n`` slices (hidden when ``n`` < 2)."""
+        self.axis, self.labels, self.n = axis or "slice", list(labels), max(1, int(n))
+        self.index = max(0, min(int(index), self.n - 1))
+        self._hover = None
+        self.setVisible(self.n > 1)
+        self.relayout()
+        self.update()
+
+    def set_index(self, index: int) -> None:
+        index = max(0, min(int(index), self.n - 1))
+        if index != self.index:
+            self.index = index
+            self.update()
+
+    def label(self, i: int) -> str:
+        return self.labels[i] if 0 <= i < len(self.labels) else str(i)
+
+    # ------------------------------------------------------------------ geometry
+    def _fonts(self) -> tuple[QtGui.QFont, QtGui.QFont]:
+        theme = theming.current_theme()
+        f = QtGui.QFont(theming.theme_fonts(theme)["data"])
+        f.setPixelSize(theme.type.size)
+        small = QtGui.QFont(f)
+        small.setPixelSize(max(9, theme.type.size - 2))
+        return f, small
+
+    def preferred_height(self, available: int) -> int:
+        f, small = self._fonts()
+        text = QtGui.QFontMetrics(f).height() + QtGui.QFontMetrics(small).height()
+        want = text + 40 + 22 * self.n          # 22 px per slice, so short cubes make a short slider
+        return max(min(available, want), min(available, text + 120))
+
+    def relayout(self) -> None:
+        """Size to the canvas: the pill plus room for the widest label tag on its right."""
+        canvas = self.parentWidget()
+        if canvas is None:
+            return
+        f, small = self._fonts()
+        fm, fms = QtGui.QFontMetrics(f), QtGui.QFontMetrics(small)
+        tag_w = max([fm.horizontalAdvance(self.label(i)) for i in range(self.n)] or [0]) + 16
+        pill_w = max(self.PILL_W, fms.horizontalAdvance(self.axis) + 12, fms.horizontalAdvance(f"{self.n}/{self.n}") + 12)
+        self._pill_w = pill_w
+        top = 10
+        pill = getattr(canvas, "pill", None)
+        if pill is not None and pill.isVisible():
+            top = pill.geometry().bottom() + 8
+        avail = canvas.height() - top - 10
+        h = self.preferred_height(max(40, avail))
+        self.resize(pill_w + 6 + tag_w, h)
+        self.move(10, max(top, top + (avail - h) // 2))
+
+    def pill_rect(self) -> QtCore.QRect:
+        return QtCore.QRect(0, 0, getattr(self, "_pill_w", self.PILL_W), self.height())
+
+    def _track(self) -> tuple[int, int, int]:
+        """(x, y_top, y_bottom) of the track line."""
+        f, small = self._fonts()
+        top = QtGui.QFontMetrics(small).height() + 14
+        bottom = self.height() - QtGui.QFontMetrics(small).height() - 14
+        return self.pill_rect().center().x(), top, max(bottom, top + 1)
+
+    def _y_of(self, i: int) -> float:
+        _x, top, bottom = self._track()
+        return top if self.n < 2 else top + (bottom - top) * (1 - i / (self.n - 1))   # first slice at the bottom
+
+    def _index_at(self, y: float) -> int:
+        _x, top, bottom = self._track()
+        if self.n < 2 or bottom <= top:
+            return 0
+        t = 1 - (y - top) / (bottom - top)
+        return max(0, min(self.n - 1, int(round(t * (self.n - 1)))))
+
+    # ------------------------------------------------------------------ painting
+    def paintEvent(self, event):
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
+        pal = theming.current_theme().palette
+        fg = QtGui.QColor(pal.title_fg)
+        accent = QtGui.QColor(pal.secondary)
+        f, small = self._fonts()
+        pill = self.pill_rect()
+        p.setPen(QtCore.Qt.PenStyle.NoPen)
+        p.setBrush(QtGui.QColor(0, 0, 0, 150))
+        p.drawRoundedRect(QtCore.QRectF(pill), 5, 5)
+        # axis name and position
+        p.setFont(small)
+        p.setPen(QtGui.QColor(fg.red(), fg.green(), fg.blue(), 200))
+        p.drawText(QtCore.QRect(pill.left(), 4, pill.width(), QtGui.QFontMetrics(small).height()), QtCore.Qt.AlignmentFlag.AlignCenter, self.axis)
+        p.drawText(QtCore.QRect(pill.left(), pill.bottom() - 4 - QtGui.QFontMetrics(small).height(), pill.width(), QtGui.QFontMetrics(small).height()),
+                   QtCore.Qt.AlignmentFlag.AlignCenter, f"{self.index + 1}/{self.n}")
+        x, top, bottom = self._track()
+        # track: the part below the knob in the accent colour, the rest faint
+        yk = self._y_of(self.index)
+        pen = QtGui.QPen(QtGui.QColor(fg.red(), fg.green(), fg.blue(), 70), 2)
+        pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        p.drawLine(QtCore.QPointF(x, top), QtCore.QPointF(x, bottom))
+        pen.setColor(accent)
+        p.setPen(pen)
+        p.drawLine(QtCore.QPointF(x, yk), QtCore.QPointF(x, bottom))
+        # ticks (every slice while they fit, else every k-th)
+        step = max(1, int(math.ceil(self.n * 6 / max(1, bottom - top))))
+        half = 4 if self.n <= 24 else 3
+        for i in range(0, self.n, step):
+            y = self._y_of(i)
+            col = accent if i <= self.index else QtGui.QColor(fg.red(), fg.green(), fg.blue(), 110)
+            if i == self._hover and i != self.index:
+                col = QtGui.QColor(fg)
+            p.setPen(QtGui.QPen(col, 1.2))
+            p.drawLine(QtCore.QPointF(x - half, y), QtCore.QPointF(x + half, y))
+        # knob
+        p.setPen(QtGui.QPen(fg, 1.5))
+        p.setBrush(accent)
+        p.drawEllipse(QtCore.QPointF(x, yk), self.KNOB_R, self.KNOB_R)
+        # label tag beside the knob (and a fainter one beside a hovered tick)
+        p.setFont(f)
+        for i, strong in ((self.index, True), (self._hover, False)):
+            if i is None or (not strong and i == self.index):
+                continue
+            self._draw_tag(p, pill.right() + 6, self._y_of(i), self.label(i), fg, strong, f)
+        p.end()
+
+    def _draw_tag(self, p: QtGui.QPainter, x: int, y: float, text: str, fg: QtGui.QColor, strong: bool, font: QtGui.QFont) -> None:
+        fm = QtGui.QFontMetrics(font)
+        w, h = fm.horizontalAdvance(text) + 12, fm.height() + 4
+        r = QtCore.QRectF(x, y - h / 2, w, h)
+        p.setPen(QtCore.Qt.PenStyle.NoPen)
+        p.setBrush(QtGui.QColor(0, 0, 0, 150 if strong else 90))
+        p.drawRoundedRect(r, 4, 4)
+        p.setPen(QtGui.QColor(fg.red(), fg.green(), fg.blue(), 255 if strong else 170))
+        p.drawText(r, QtCore.Qt.AlignmentFlag.AlignCenter, text)
+
+    # ------------------------------------------------------------------ mouse
+    def _inside(self, event) -> bool:
+        pos = event.position() if hasattr(event, "position") else QtCore.QPointF(event.pos())
+        return self.pill_rect().contains(pos.toPoint())
+
+    def mousePressEvent(self, event):
+        if event.button() == QtCore.Qt.MouseButton.LeftButton and self._inside(event):
+            self._dragging = True
+            self._pick(event)
+            event.accept()
+        else:
+            event.ignore()
+
+    def mouseMoveEvent(self, event):
+        if self._dragging:
+            self._pick(event)
+            event.accept()
+            return
+        if self._inside(event):
+            pos = event.position() if hasattr(event, "position") else QtCore.QPointF(event.pos())
+            hover = self._index_at(pos.y())
+            self.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+            if hover != self._hover:
+                self._hover = hover
+                self.update()
+            event.accept()
+        else:
+            self.unsetCursor()
+            if self._hover is not None:
+                self._hover = None
+                self.update()
+            event.ignore()
+
+    def mouseReleaseEvent(self, event):
+        if self._dragging:
+            self._dragging = False
+            event.accept()
+        else:
+            event.ignore()
+
+    def leaveEvent(self, event):
+        if self._hover is not None:
+            self._hover = None
+            self.update()
+        super().leaveEvent(event)
+
+    def wheelEvent(self, event):
+        if not self._inside(event):
+            event.ignore()
+            return
+        d = event.angleDelta().y()
+        if d:
+            self.slice_requested.emit(max(0, min(self.n - 1, self.index + (1 if d > 0 else -1))))
+        event.accept()
+
+    def _pick(self, event) -> None:
+        pos = event.position() if hasattr(event, "position") else QtCore.QPointF(event.pos())
+        i = self._index_at(pos.y())
+        if i != self.index:
+            self.slice_requested.emit(i)
+
+
 class ImageCanvas(QtWidgets.QWidget):
     cursor_moved = QtCore.Signal(int, int)        # pixel under the cursor, (-1, -1) when outside
     view_changed = QtCore.Signal()
@@ -90,13 +355,20 @@ class ImageCanvas(QtWidgets.QWidget):
         self.show_regions = True
         self.show_dq = False
         self.dq_layers: list[dqstyle.DQLayer] = dqstyle.default_layers()   # colour/opacity/visibility per flag bit
+        self.auto_cmap = "roman2"                 # what display.cmap == "auto" means for the plane shown (set by the pane)
         self.star: tuple[float, float] | None = None
         self.reference: tuple[float, float] | None = None   # Δ reference when not the star
         self.mirror: tuple[int, int] | None = None           # the cursor of another pane, drawn dashed
+        self.show_compass_sky = True                         # N/E rose from the WCS, bottom-left
+        self.show_compass_det = True                         # detector X/Y rose, bottom-right
+        self.sky_axes: dict[str, tuple[float, float]] | None = None   # unit vectors in image pixels (core.compass)
+        self.det_axes: dict[str, tuple[float, float]] | None = None
         self.regions: dict[str, tuple[int, int, int, int]] = {}
         self._zoom_key: tuple | None = None       # (zoom, rotation, flips) behind the cached zoom text
         self._zoom_text = ""
         self.tools = ZoomTools(self)              # zoom readout and − + Fit 1:1, floating in the top-right corner
+        self.pill = ReadoutPill(self)             # cursor readout, top-left, while the top panels are folded
+        self.slicer = SliceSlider(self)           # a cube's slice axis, a vertical slider on the left edge
         self.view_changed.connect(self._sync_tools)
         self._sync_tools()
         self.setMouseTracking(True)
@@ -152,9 +424,14 @@ class ImageCanvas(QtWidgets.QWidget):
     def box(self) -> tuple[int, int, int, int] | None:
         return self._box
 
-    def set_overlays(self, regions=None, show_crosshair=None, show_star=None, show_regions=None, show_dq=None) -> None:
+    def set_overlays(self, regions=None, show_crosshair=None, show_star=None, show_regions=None, show_dq=None,
+                     show_compass_sky=None, show_compass_det=None) -> None:
         if regions is not None:
             self.regions = regions
+        if show_compass_sky is not None:
+            self.show_compass_sky = show_compass_sky
+        if show_compass_det is not None:
+            self.show_compass_det = show_compass_det
         if show_crosshair is not None:
             self.show_crosshair = show_crosshair
         if show_star is not None:
@@ -163,6 +440,11 @@ class ImageCanvas(QtWidgets.QWidget):
             self.show_regions = show_regions
         if show_dq is not None:
             self.show_dq = show_dq
+        self.update()
+
+    def set_compass(self, sky: dict | None, det: dict | None) -> None:
+        """The sky (N, E) and detector (X, Y) directions as unit vectors in image pixels; None hides a rose."""
+        self.sky_axes, self.det_axes = sky, det
         self.update()
 
     def set_mirror(self, xy: tuple[int, int] | None) -> None:
@@ -208,8 +490,12 @@ class ImageCanvas(QtWidgets.QWidget):
             if d.invert:
                 table = table[::-1]
         else:
-            table = st.lut(d.cmap, d.invert)
+            table = st.lut(self.auto_cmap if d.cmap == st.AUTO_CMAP else d.cmap, d.invert)
         return render.table_with_contrast(table, d.contrast, d.bias)
+
+    def cmap_name(self) -> str:
+        """The colour map actually drawn ("auto" resolved)."""
+        return self.auto_cmap if self.display.cmap == st.AUTO_CMAP else self.display.cmap
 
     def _rebuild(self) -> None:
         if self._plane is None:
@@ -236,6 +522,7 @@ class ImageCanvas(QtWidgets.QWidget):
         return {
             "crosshair": QtGui.QColor(p.secondary), "star": QtGui.QColor(p.action),
             "regions": QtGui.QColor(p.secondary), "box": QtGui.QColor(p.warn), "dq": QtGui.QColor(p.warn),
+            "sky": QtGui.QColor(p.ok), "det": QtGui.QColor(p.warn),
         }
 
     def zoom_text(self) -> str:
@@ -260,6 +547,12 @@ class ImageCanvas(QtWidgets.QWidget):
     def _place_tools(self) -> None:
         self.tools.adjustSize()
         self.tools.move(self.width() - self.tools.width() - 10, 10)
+        self.pill.place()
+        self.slicer.relayout()
+
+    def set_slices(self, axis: str, labels: list[str], n: int, index: int) -> None:
+        """Show (or, for ``n`` < 2, hide) the slice slider."""
+        self.slicer.set_axis(axis, labels, n, index)
 
     def paintEvent(self, event):
         painter = QtGui.QPainter(self)
@@ -323,6 +616,10 @@ class ImageCanvas(QtWidgets.QWidget):
             pts = [v.image_to_screen(x, y) for x, y in ((x0 - 0.5, y0 - 0.5), (x1 + 0.5, y0 - 0.5), (x1 + 0.5, y1 + 0.5), (x0 - 0.5, y1 + 0.5))]
             painter.setPen(self._pen(colors["box"], 1.5))
             painter.drawPolygon(QtGui.QPolygonF([QtCore.QPointF(*p) for p in pts]))
+        if self.show_compass_sky and self.sky_axes:
+            self._draw_rose(painter, (ROSE_INSET, self.height() - ROSE_INSET), self.sky_axes, colors["sky"], "sky")
+        if self.show_compass_det and self.det_axes:
+            self._draw_rose(painter, (self.width() - ROSE_INSET, self.height() - ROSE_INSET), self.det_axes, colors["det"], "det")
         if self.show_crosshair and self._cursor is not None:
             sx, sy = v.image_to_screen(*self._cursor)
             painter.setPen(self._pen(colors["crosshair"], 1.0))
@@ -333,6 +630,61 @@ class ImageCanvas(QtWidgets.QWidget):
             painter.setPen(self._pen(colors["crosshair"], 1.0, QtCore.Qt.PenStyle.DashLine))
             painter.drawLine(QtCore.QPointF(0, sy), QtCore.QPointF(self.width(), sy))
             painter.drawLine(QtCore.QPointF(sx, 0), QtCore.QPointF(sx, self.height()))
+
+    def _screen_direction(self, dx: float, dy: float) -> tuple[float, float] | None:
+        """An image-pixel direction as a unit vector on screen (through the view's rotation and flips)."""
+        if self._plane is None:
+            return None
+        ox, oy = self.star if self.star is not None else ((self._plane.shape[1] - 1) / 2, (self._plane.shape[0] - 1) / 2)
+        x0, y0 = self.view.image_to_screen(ox, oy)
+        x1, y1 = self.view.image_to_screen(ox + dx, oy + dy)
+        n = math.hypot(x1 - x0, y1 - y0)
+        return ((x1 - x0) / n, (y1 - y0) / n) if n > 1e-9 else None
+
+    def _draw_rose(self, painter: QtGui.QPainter, origin: tuple[float, float], axes: dict, color: QtGui.QColor, title: str) -> None:
+        """A compass rose: two labelled arrows from ``origin`` along ``axes`` (image-pixel unit vectors), on a translucent disc."""
+        ox, oy = origin
+        painter.save()
+        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(QtCore.Qt.PenStyle.NoPen)
+        painter.setBrush(QtGui.QColor(0, 0, 0, 110))
+        painter.drawEllipse(QtCore.QPointF(ox, oy), ROSE_RADIUS, ROSE_RADIUS)
+        pen = self._pen(color, 1.6)
+        pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
+        painter.setPen(pen)
+        painter.setBrush(color)
+        painter.drawEllipse(QtCore.QPointF(ox, oy), 2.0, 2.0)
+        font = painter.font()
+        font.setPixelSize(11)
+        font.setBold(True)
+        painter.setFont(font)
+        fm = QtGui.QFontMetricsF(font)
+        for i, (name, (dx, dy)) in enumerate(axes.items()):
+            d = self._screen_direction(dx, dy)
+            if d is None:
+                continue
+            ux, uy = d
+            length = ROSE_ARROW if i == 0 else ROSE_ARROW * 0.78          # the first axis (N / Y) is the long one
+            tx, ty = ox + ux * length, oy + uy * length
+            painter.setPen(pen)
+            painter.drawLine(QtCore.QPointF(ox, oy), QtCore.QPointF(tx, ty))
+            # arrow head
+            hx, hy = -uy, ux
+            head = QtGui.QPolygonF([QtCore.QPointF(tx, ty), QtCore.QPointF(tx - ux * 7 + hx * 3.5, ty - uy * 7 + hy * 3.5),
+                                    QtCore.QPointF(tx - ux * 7 - hx * 3.5, ty - uy * 7 - hy * 3.5)])
+            painter.setPen(QtCore.Qt.PenStyle.NoPen)
+            painter.drawPolygon(head)
+            # the letter just past the tip
+            lx, ly = tx + ux * 9, ty + uy * 9
+            w, h = fm.horizontalAdvance(name), fm.height()
+            painter.setPen(color)
+            painter.drawText(QtCore.QRectF(lx - w / 2, ly - h / 2, w, h), QtCore.Qt.AlignmentFlag.AlignCenter, name)
+        font.setBold(False)
+        font.setPixelSize(9)
+        painter.setFont(font)
+        painter.setPen(QtGui.QColor(color.red(), color.green(), color.blue(), 170))
+        painter.drawText(QtCore.QRectF(ox - ROSE_RADIUS, oy + ROSE_RADIUS - 11, 2 * ROSE_RADIUS, 11), QtCore.Qt.AlignmentFlag.AlignCenter, title)
+        painter.restore()
 
     # ------------------------------------------------------------------ view control
     def _changed(self) -> None:

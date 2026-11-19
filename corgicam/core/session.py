@@ -46,7 +46,7 @@ class DisplaySettings:
     limit_mode: str = "zscale"
     user_lo: float | None = None
     user_hi: float | None = None
-    cmap: str = "roman2"
+    cmap: str = "auto"       # "auto": core.cgi.default_cmap(header) per file (Band 1 blue, Band 4 red)
     invert: bool = False
     contrast: float = 1.0
     bias: float = 0.5
@@ -179,6 +179,9 @@ class Frame:
         hdr = self.file.sci.header
         if "CTYPE1" not in hdr:
             return None
+        cd = [hdr.get(k) for k in ("CD1_1", "CD1_2", "CD2_1", "CD2_2")]
+        if all(c is not None for c in cd) and not any(cd):
+            return None                 # corgidrp's placeholder: an all-zero CD matrix (astropy would silently use the identity)
         try:
             import warnings
             from astropy.wcs import WCS

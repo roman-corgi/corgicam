@@ -51,9 +51,10 @@ HELP_TEXT = """<h3>Mouse</h3>
 <tr><td><b>0</b> / <b>1</b></td><td>fit / 1:1 (the zoom, rotation and flips show in the image's top-right corner)</td></tr>
 <tr><td><b>arrows</b></td><td>pan (shift: fine)</td></tr>
 <tr><td><b>space, PgDn, ]</b> / <b>backspace, PgUp, [</b></td><td>next / previous file</td></tr>
-<tr><td><b>. / ,</b></td><td>next / previous slice of a cube (the toolbar's slice slider shows where you are)</td></tr>
+<tr><td><b>. / ,</b></td><td>next / previous slice of a cube (or drag the slider on the image's left edge)</td></tr>
 <tr><td><b>R</b></td><td>set the Δx, Δy reference at the cursor (Overlay menu: back to the star)</td></tr>
-<tr><td><b>C</b> / <b>D</b> / <b>I</b> / <b>S</b></td><td>crosshair / DQ overlay / invert colours / display controls over the image</td></tr>
+<tr><td><b>C</b> / <b>D</b> / <b>I</b></td><td>crosshair / DQ overlay / invert colours</td></tr>
+<tr><td><b>S</b> / <b>O</b></td><td>Display controls / Overlay toggles (compass roses, star, regions, DQ…) in panels over the image</td></tr>
 <tr><td><b>H</b> / <b>L</b> / <b>T</b></td><td>header / files / cuts window (drag one to an edge of the viewer to snap it in)</td></tr>
 <tr><td><b>Ctrl+N</b> / <b>Ctrl+Shift+W</b></td><td>add a pane of the same file, then pick its extension in the pane's drop-down (or its slice, or another file) / remove the current pane</td></tr>
 <tr><td><b>Shift+E</b></td><td>a cube's slices side by side (View menu: more tilings and the locks)</td></tr>
@@ -118,7 +119,13 @@ class ViewerWindow(ThemedWindow):
         self.readout.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Expanding)
         for w in (self.sec_panner, self.sec_magnifier, rs):
             w.setFixedHeight(self.TOP_H)
-        outer.addLayout(top)
+        top_body = QtWidgets.QWidget()
+        top_body.setLayout(top)
+        top.setContentsMargins(0, 0, 0, 0)
+        # the whole row folds upward like the bottom sections; folded, the cursor readout floats on the image instead
+        self.sec_top = CollapsibleSection("Panner, magnifier and info", top_body, open_=True)
+        self.sec_top.toggled.connect(lambda _on: self._sync_pills())
+        outer.addWidget(self.sec_top)
 
         # --- canvas and the colour bar with its limits
         outer.addWidget(self.grid, 1)
@@ -209,7 +216,8 @@ class ViewerWindow(ThemedWindow):
             pane.display = src.display.copy()
             c, sc = pane.canvas, src.canvas
             c.set_mode(sc.mode)
-            c.set_overlays(show_crosshair=sc.show_crosshair, show_star=sc.show_star, show_regions=sc.show_regions, show_dq=sc.show_dq)
+            c.set_overlays(show_crosshair=sc.show_crosshair, show_star=sc.show_star, show_regions=sc.show_regions, show_dq=sc.show_dq,
+                           show_compass_sky=sc.show_compass_sky, show_compass_det=sc.show_compass_det)
             c.set_dq_layers(sc.dq_layers)
             c.set_reference(sc.reference)
         pane.canvas.set_display(pane.display)
@@ -220,6 +228,7 @@ class ViewerWindow(ThemedWindow):
         c.contrast_changed.connect(lambda ct, b, p=pane: self._on_contrast(ct, b, p))
         c.frame_step.connect(lambda d, p=pane: (self.set_current_pane(p), self.step_frame(d)))
         c.slice_step.connect(lambda d, p=pane: (self.set_current_pane(p), self.step_slice(d)))
+        c.slicer.slice_requested.connect(lambda i, p=pane: (self.set_current_pane(p), self.set_slice(i)))
         c.clicked.connect(lambda x, y, p=pane: self._on_click(x, y, p))
         pane.activated.connect(self.set_current_pane)
         pane.close_requested.connect(self.remove_pane)
@@ -371,7 +380,8 @@ class ViewerWindow(ThemedWindow):
         self.limits_combo.addItems(st.LIMIT_MODES)
         self.limits_combo.currentTextChanged.connect(self.set_limit_mode)
         self.cmap_combo = QtWidgets.QComboBox()
-        self.cmap_combo.addItems([*st.COLORMAPS, "theme"])
+        self.cmap_combo.addItems([st.AUTO_CMAP, *st.COLORMAPS, "theme"])
+        self.cmap_combo.setToolTip("auto: the blue roman2 for Band 1 files, the soft red roman4 for Band 4")
         self.cmap_combo.currentTextChanged.connect(self.set_cmap)
         self.invert_check = QtWidgets.QCheckBox("Invert")
         self.invert_check.setToolTip("invert the colour map (I)")
@@ -388,7 +398,49 @@ class ViewerWindow(ThemedWindow):
         hint = QtWidgets.QLabel("right-drag on the image: contrast (up/down) and bias (left/right)")
         hint.setProperty("role", "hint")
         grid.addWidget(hint, 2, 0, 1, 5)
-        self.display_popover = Popover("Display", body, self.colorbar, container)
+        self.display_popover = Popover("Display", body, self.colorbar, container, align="left")
+
+    def _build_overlay_popover(self, container: QtWidgets.QWidget) -> None:
+        """Toggle buttons for every overlay (crosshair, star, regions, DQ, the two compass roses, 1-based coordinates)
+        plus the DQ colours and Δ reference buttons, in a popover beside the Display one."""
+        body = QtWidgets.QWidget()
+        grid = QtWidgets.QGridLayout(body)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(6)
+        grid.setVerticalSpacing(6)
+        self.overlay_toggles: dict[str, QtWidgets.QToolButton] = {}
+        toggles = (("crosshair", "Crosshair", self.a_crosshair), ("star", "Star", self.a_star), ("regions", "Regions", self.a_regions),
+                   ("dq", "DQ", self.a_dq), ("sky", "Sky N/E", self.a_compass_sky), ("det", "Detector X/Y", self.a_compass_det),
+                   ("onebased", "1-based", self.a_onebased))
+        for col, (key, text, action) in enumerate(toggles):
+            b = QtWidgets.QToolButton()
+            b.setProperty("role", "overlay_toggle")
+            b.setText(text)
+            b.setCheckable(True)
+            b.setChecked(action.isChecked())
+            sc = action.shortcut().toString()
+            b.setToolTip(action.text() + (f"  ({sc})" if sc else ""))
+            b.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+            b.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+            b.toggled.connect(action.setChecked)
+            action.toggled.connect(b.setChecked)
+            grid.addWidget(b, 0, col)
+            self.overlay_toggles[key] = b
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(6)
+        for text, action in (("DQ colours…", self.a_dq_style), ("Δ reference at cursor (R)", self.a_ref_here), ("Δ from the star", self.a_ref_star)):
+            b = QtWidgets.QPushButton(text)
+            b.setToolTip(action.text())
+            b.clicked.connect(action.trigger)
+            row.addWidget(b)
+        row.addStretch(1)
+        grid.addLayout(row, 1, 0, 1, len(toggles))
+        hint = QtWidgets.QLabel("sky rose: north and east from the WCS (bottom left, hidden without one); "
+                                "detector rose: the detector's own X and Y (bottom right); both follow rotation and flips")
+        hint.setWordWrap(True)
+        hint.setProperty("role", "hint")
+        grid.addWidget(hint, 2, 0, 1, len(toggles))
+        self.overlay_popover = Popover("Overlay", body, self.colorbar, container, align="right")
 
     @staticmethod
     def _panel(widget: QtWidgets.QWidget) -> Panel:
@@ -498,6 +550,10 @@ class ViewerWindow(ThemedWindow):
         self.a_star = self._act("Star marker (STARLOCX/Y)", lambda on: self._each_canvas(lambda c: c.set_overlays(show_star=on)), checkable=True, checked=True)
         self.a_regions = self._act("Detector regions (full frames)", lambda on: self._each_canvas(lambda c: c.set_overlays(show_regions=on)), checkable=True, checked=True)
         self.a_dq = self._act("DQ mask overlay", lambda on: self._each_canvas(lambda c: c.set_overlays(show_dq=on)), "D", checkable=True)
+        self.a_compass_sky = self._act("Sky compass (N and E from the WCS)", lambda on: self._each_canvas(lambda c: c.set_overlays(show_compass_sky=on)),
+                                       checkable=True, checked=True, tip="north and east arrows in the bottom-left corner, when the header has a WCS")
+        self.a_compass_det = self._act("Detector compass (detector X and Y)", lambda on: self._each_canvas(lambda c: c.set_overlays(show_compass_det=on)),
+                                       checkable=True, checked=True, tip="the detector's own axes in the bottom-right corner (rotated for north-up products)")
         self.a_dq_style = self._act("DQ overlay colours…", self.show_dq_dialog,
                                     tip="which DQ flags are drawn, in which colour and how opaque")
         self.a_ref_here = self._act("Set Δ reference at cursor", self.set_reference_at_cursor, "R",
@@ -546,7 +602,14 @@ class ViewerWindow(ThemedWindow):
         self.a_display = self._act("Display controls", self.display_popover.set_open, "S", checkable=True,
                                    tip="scale, limits, colour map and invert, in a panel over the image")
         self.display_popover.toggled.connect(lambda on: (self.a_display.blockSignals(True), self.a_display.setChecked(on), self.a_display.blockSignals(False)))
+        self._build_overlay_popover(self.centralWidget())
+        self.a_overlay = self._act("Overlay controls", self.overlay_popover.set_open, "O", checkable=True,
+                                   tip="toggle buttons for every overlay, in a panel over the image")
+        self.overlay_popover.toggled.connect(lambda on: (self.a_overlay.blockSignals(True), self.a_overlay.setChecked(on), self.a_overlay.blockSignals(False)))
         # panels
+        self.a_top = self._act("Panner, magnifier and info row", self.sec_top.set_open, "Ctrl+P", checkable=True, checked=True,
+                               tip="fold the top row away; the cursor readout then floats on the image")
+        self.sec_top.toggled.connect(lambda on: (self.a_top.blockSignals(True), self.a_top.setChecked(on), self.a_top.blockSignals(False)))
         self.a_panner = self._act("Panner", self.sec_panner.setVisible, checkable=True, checked=True)
         self.a_magnifier = self._act("Magnifier", self.sec_magnifier.setVisible, checkable=True, checked=True)
         self.a_header = self._act("Header window", lambda on: self._show_dock(self.dock_header, on), "H", checkable=True,
@@ -618,7 +681,9 @@ class ViewerWindow(ThemedWindow):
         c.addAction(self.a_invert)
         c.addAction(self.a_reset_cb)
         o = self.add_menu("&Overlay")
-        for a in (self.a_crosshair, self.a_star, self.a_regions, self.a_dq, self.a_dq_style):
+        o.addAction(self.a_overlay)
+        o.addSeparator()
+        for a in (self.a_crosshair, self.a_star, self.a_regions, self.a_dq, self.a_dq_style, self.a_compass_sky, self.a_compass_det):
             o.addAction(a)
         o.addSeparator()
         for a in (self.a_ref_here, self.a_ref_star):
@@ -630,7 +695,7 @@ class ViewerWindow(ThemedWindow):
         for a in (self.a_header, self.a_files, self.a_cuts):
             p.addAction(a)
         p.addSeparator()
-        for a in (self.a_panner, self.a_magnifier, self.a_display, self.a_instrument):
+        for a in (self.a_top, self.a_panner, self.a_magnifier, self.a_display, self.a_overlay, self.a_instrument):
             p.addAction(a)
         p.addSeparator()
         p.addAction(self.a_reset_layout)
@@ -659,26 +724,7 @@ class ViewerWindow(ThemedWindow):
             return a
         tb.addAction(twin(self.a_open, "Open"))
         tb.addSeparator()
-        # the layer drop-down sits on each pane's bar; the slice group (axis name, slider, "KL 4 · 2/3") shows for cubes only
-        self.slice_axis_label = QtWidgets.QLabel("slice")
-        self.slice_axis_label.setProperty("role", "tool_caption")
-        self.slice_slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
-        self.slice_slider.setFixedWidth(120)
-        self.slice_slider.setToolTip("slice of the cube (. and , step through it)")
-        self.slice_slider.valueChanged.connect(self.set_slice)
-        self.slice_label = QtWidgets.QLabel("")
-        self.slice_label.setProperty("role", "tool_value")
-        self._size_slice_label()
-        self.slice_box = QtWidgets.QWidget()
-        sb = QtWidgets.QHBoxLayout(self.slice_box)
-        sb.setContentsMargins(0, 0, 0, 0)
-        sb.setSpacing(6)
-        for w in (self.slice_axis_label, self.slice_label, self.slice_box):
-            w.setSizePolicy(QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Preferred)   # no stray width
-        sb.addWidget(self.slice_axis_label)
-        sb.addWidget(self.slice_slider)
-        sb.addWidget(self.slice_label)
-        self._slice_actions = [tb.addWidget(self.slice_box)]
+        # the layer drop-down sits on each pane's bar and a cube's slice slider floats on its image
         tb.addSeparator()
         tb.addAction(self.a_mode_pan)
         tb.addAction(self.a_mode_box)
@@ -690,13 +736,6 @@ class ViewerWindow(ThemedWindow):
         tb.addAction(twin(self.a_cuts, "Cuts"))
         tb.addAction(twin(self.a_instrument, "Instrument"))
         self.toolbar = tb
-
-    def _size_slice_label(self) -> None:
-        """A fixed width for the slice readout so the toolbar does not shift as slices change."""
-        theme = theming.current_theme()
-        f = QtGui.QFont(theming.theme_fonts(theme)["data"])
-        f.setPixelSize(theme.type.size)
-        self.slice_label.setMinimumWidth(QtGui.QFontMetrics(f).horizontalAdvance("KL 1234 · 12/12") + 8)
 
     @staticmethod
     def _tool_group(caption: str, widget: QtWidgets.QWidget) -> QtWidgets.QWidget:
@@ -729,9 +768,11 @@ class ViewerWindow(ThemedWindow):
             raw = s.value("viewer/dq_layers")
             if raw:
                 self._each_canvas(lambda c: c.set_dq_layers(dqstyle.from_list(json.loads(str(raw)))))
-            for key, act in (("viewer/instrument_open", self.a_instrument),
+            for key, act in (("viewer/instrument_open", self.a_instrument), ("viewer/top_open", self.a_top),
                              ("viewer/panner_shown", self.a_panner), ("viewer/magnifier_shown", self.a_magnifier),
-                             ("viewer/display_open", self.a_display), *self._lock_settings()):
+                             ("viewer/display_open", self.a_display), ("viewer/overlay_open", self.a_overlay),
+                             ("viewer/compass_sky", self.a_compass_sky), ("viewer/compass_det", self.a_compass_det),
+                             ("viewer/star_shown", self.a_star), ("viewer/regions_shown", self.a_regions), *self._lock_settings()):
                 v = s.value(key)
                 if v is not None:
                     act.setChecked(str(v).lower() in ("true", "1"))
@@ -746,9 +787,11 @@ class ViewerWindow(ThemedWindow):
         s = self._settings()
         s.setValue("viewer/geometry", self.saveGeometry())
         s.setValue("viewer/state", self.saveState())
-        for key, act in (("viewer/instrument_open", self.a_instrument),
+        for key, act in (("viewer/instrument_open", self.a_instrument), ("viewer/top_open", self.a_top),
                          ("viewer/panner_shown", self.a_panner), ("viewer/magnifier_shown", self.a_magnifier),
-                         ("viewer/display_open", self.a_display), *self._lock_settings()):
+                         ("viewer/display_open", self.a_display), ("viewer/overlay_open", self.a_overlay),
+                         ("viewer/compass_sky", self.a_compass_sky), ("viewer/compass_det", self.a_compass_det),
+                         ("viewer/star_shown", self.a_star), ("viewer/regions_shown", self.a_regions), *self._lock_settings()):
             s.setValue(key, act.isChecked())
         for d in (self.dock_header, self.dock_files, self.dock_cuts):
             d.close()
@@ -756,9 +799,9 @@ class ViewerWindow(ThemedWindow):
         super().closeEvent(event)
 
     def reset_layout(self) -> None:
-        for a in (self.a_panner, self.a_magnifier):
+        for a in (self.a_panner, self.a_magnifier, self.a_top):
             a.setChecked(True)
-        for a in (self.a_header, self.a_files, self.a_cuts, self.a_instrument, self.a_display):
+        for a in (self.a_header, self.a_files, self.a_cuts, self.a_instrument, self.a_display, self.a_overlay):
             a.setChecked(False)
         for d in (self.dock_header, self.dock_files, self.dock_cuts):
             d.setFloating(True)
@@ -927,7 +970,6 @@ class ViewerWindow(ThemedWindow):
         pane = self.pane
         fr, plane = pane.frame, pane.canvas.plane
         self.frame_list.set_current(self.session.index)
-        self._fill_layer_combo(pane)
         self._readout_pane = pane
         if fr is None or plane is None:
             self.readout.show_frame(fr, ("unreadable: " + (fr.error or "")) if fr is not None else "", "")
@@ -955,24 +997,6 @@ class ViewerWindow(ThemedWindow):
         self.panner.update()
         self.setWindowTitle(f"corgicam - {fr.name}")
         self.statusBar().showMessage(f"{fr.name}   {cgi.title_line(fr.header, plane.shape)}   {self.session.index + 1}/{len(self.session.frames)}   {self.session.n_loaded} loaded")
-
-    def _fill_layer_combo(self, pane: ViewPane | None) -> None:
-        """The pane fills its own layer drop-down; the toolbar's slice group follows the current pane."""
-        self._sync_slice_controls(pane)
-
-    def _sync_slice_controls(self, pane: ViewPane | None) -> None:
-        lay = pane.layer_obj() if pane is not None else None
-        cube = lay is not None and lay.is_cube
-        for a in self._slice_actions:
-            a.setVisible(cube)
-        if cube:
-            self.slice_slider.blockSignals(True)
-            self.slice_slider.setRange(0, lay.n_slices - 1)
-            self.slice_slider.setValue(pane.slice)
-            self.slice_slider.blockSignals(False)
-            self.slice_axis_label.setText(lay.slice_axis or "slice")
-            self.slice_label.setText(f"{lay.slice_label(pane.slice)} · {pane.slice + 1}/{lay.n_slices}")
-            self.slice_label.setToolTip(f"{lay.slice_axis}: slice {pane.slice + 1} of {lay.n_slices}")
 
     def set_layer(self, kind_or_name: str) -> None:
         """The current pane's image extension."""
@@ -1189,6 +1213,7 @@ class ViewerWindow(ThemedWindow):
         err = pane.plane_of("err") if kind not in ("err", "dq") else None
         dq = pane.plane_of("dq") if kind != "dq" else None
         self.readout.show_cursor(fr, x, y, plane, err, dq, pane.star(), fr.header)
+        self._sync_pills(pane if x >= 0 else None)
         self.magnifier.set_canvas(pane.canvas)
         self.magnifier.set_pixel(x, y)
         if pane is self.pane:
@@ -1200,6 +1225,22 @@ class ViewerWindow(ThemedWindow):
                 elif p is not pane:
                     same = p.canvas.plane is not None and p.canvas.plane.shape == plane.shape
                     p.canvas.set_mirror((x, y) if same else None)
+
+    def _sync_pills(self, pane: ViewPane | None = None) -> None:
+        """While the top row is folded, the cursor readout floats on the hovered pane; otherwise no pill anywhere."""
+        text = ""
+        if pane is not None and not self.sec_top.is_open():
+            t = self.readout.texts()
+            if t["x"]:
+                line1 = f"X {t['x']}  Y {t['y']}   {t['value']}"
+                if t["err"] and t["err"] != "-":
+                    line1 += f"  ± {t['err']}"
+                if t["dq"] and t["dq"] != "0":
+                    line1 += f"   DQ {t['dq']}"
+                line2 = f"Δ {t['dx']}, {t['dy']}   r {t['r']}   PA {t['pa']}" if t["dx"] else ""
+                text = line1 + ("\n" + line2 if line2 else "")
+        for p in self.panes:
+            p.canvas.pill.set_text(text if p is pane else "")
 
     def _on_click(self, x: float, y: float, pane: ViewPane | None = None) -> None:
         if self.cuts.freeze.isChecked() and (pane is None or pane is self.pane):
@@ -1256,4 +1297,5 @@ class ViewerWindow(ThemedWindow):
         self.cuts.plot.update()
         self.instrument.strip.update()
         self.display_popover.relayout()
-        self._size_slice_label()
+        self.overlay_popover.relayout()
+        self._each_canvas(lambda c: (c.slicer.relayout(), c.slicer.update()))

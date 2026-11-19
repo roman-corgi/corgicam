@@ -43,19 +43,22 @@ def test_open_and_step(app, win, sample_dir):
 def test_layers_slices_and_display(app, win):
     win.show_frame(2)
     app.processEvents()
-    assert win.layer_combo.count() == 4 and win.slice_slider.maximum() == 2
+    slicer = win.canvas.slicer                   # the slider floating on the image's left edge
+    assert win.layer_combo.count() == 4 and slicer.n == 3 and slicer.isVisible()
     win.set_slice(1)
-    assert "KL 4" in win.slice_label.text() and "2/3" in win.slice_label.text()      # "KL 4 · 2/3"
-    assert win.slice_axis_label.text() == "KL modes" and win.slice_box.isVisible()
+    assert slicer.index == 1 and slicer.label(1) == "KL 4" and slicer.axis == "KL modes"
     assert win.readout.texts()["layer"].startswith("SCI · KL 4")
     win.step_slice(+1)
-    assert "KL 8" in win.slice_label.text()
+    assert slicer.index == 2 and slicer.label(2) == "KL 8"
+    slicer.slice_requested.emit(0)              # what a click on the first tick does
+    assert win.pane.slice == 0
+    assert slicer.height() < win.canvas.height() and slicer.x() == 10
     win.set_layer("DQ")
     assert win.layer_combo.currentText() == "DQ"
     win.set_layer("SCI")
     win.show_frame(0)
     app.processEvents()
-    assert not win.slice_box.isVisible()        # a 2D layer hides the slice group
+    assert not win.canvas.slicer.isVisible()    # a 2D layer hides the slider
     win.show_frame(2)
     win.set_stretch("log")
     win.set_limit_mode("minmax")
@@ -359,8 +362,15 @@ def test_files_window_folder(app, win, sample_dir, tmp_path):
 
 def test_dq_overlay_dialog(app, win):
     from corgicam.core import dqstyle
+    from corgicam.core import stretch as st
     win.show_frame(0)
-    assert win.session.display.cmap == "roman2"
+    assert win.session.display.cmap == "auto"
+    assert win.canvas.cmap_name() == "roman2"                    # Band 1 sample files
+    win.canvas.auto_cmap = "roman4"                              # what a Band 4 header sets (cgi.default_cmap)
+    assert win.canvas.cmap_name() == "roman4" and tuple(win.canvas.lut()[170]) == tuple(st.lut("roman4")[170])
+    win.set_cmap("grey")
+    assert win.canvas.cmap_name() == "grey"
+    win.set_cmap("auto")
     assert win.dq_dialog is None
     win.a_dq.setChecked(True)
     win.show_dq_dialog()
@@ -434,7 +444,7 @@ def test_panes_side_by_side(app, win):
     win.add_pane()
     assert len(win.panes) == 2 and win.pane is win.panes[1] and win.pane.frame is win.panes[0].frame
     win.set_slice(1)
-    assert (win.panes[0].slice, win.panes[1].slice) == (0, 1) and "2/3" in win.slice_label.text()
+    assert (win.panes[0].slice, win.panes[1].slice) == (0, 1) and win.panes[1].canvas.slicer.index == 1
     assert win.panes[1].caption.fullText().startswith("c_l4") and "KL 4" in win.panes[1].caption.fullText()
     assert win.panes[1].layer_combo.currentText() == "SCI" and win.panes[1].layer_combo.count() == 4
     win.a_lock_slice.setChecked(True)
@@ -484,9 +494,78 @@ def test_files_window_right_click_and_new_pane(app, win):
     win.show_frame(0)
 
 
+def test_top_row_folds_to_a_readout_pill(app, win):
+    win.set_pane_count(1)
+    win.show_frame(0)
+    app.processEvents()
+    assert win.sec_top.is_open() and win.a_top.isChecked()
+    win._on_cursor(41, 33)
+    assert not win.canvas.pill.isVisible()                      # open row: no pill
+    win.a_top.setChecked(False)
+    app.processEvents()
+    assert not win.sec_top.is_open() and not win.sec_panner.isVisible()
+    win._on_cursor(41, 33)
+    app.processEvents()
+    text = win.canvas.pill.label.text()
+    assert win.canvas.pill.isVisible() and text.startswith("X 41  Y 33   1.0266") and "Δ +10.0, +0.0" in text and "r 10.0 px" in text
+    win._on_cursor(-1, -1)
+    assert not win.canvas.pill.isVisible()
+    win.a_top.setChecked(True)
+    app.processEvents()
+    win._on_cursor(41, 33)
+    assert win.sec_panner.isVisible() and not win.canvas.pill.isVisible()
+
+
 def test_app_icon(app):
     from corgicam.app import app_icon
     icon = app_icon()
     assert not icon.isNull() and len(icon.availableSizes()) >= 5
     assert not app.windowIcon().isNull()
     assert not icon.pixmap(32, 32).isNull()
+
+
+def _wcs_file(path, rotation_deg=30.0):
+    """A Band 4 L3 image with a real TAN WCS (north rotated from +y) and corgidrp's north-up HISTORY line."""
+    import numpy as np
+    from astropy.io import fits
+    img = np.random.default_rng(3).normal(0, 1, (64, 64)).astype(np.float32)
+    h = fits.Header()
+    h["DATALVL"], h["CFAMNAME"], h["STARLOCX"], h["STARLOCY"] = "L3", "4F", 31.0, 33.0
+    h["CTYPE1"], h["CTYPE2"], h["CRPIX1"], h["CRPIX2"], h["CRVAL1"], h["CRVAL2"] = "RA---TAN", "DEC--TAN", 32.0, 34.0, 10.0, 20.0
+    s, th = 21.8 / 3.6e6, np.radians(rotation_deg)
+    h["CD1_1"], h["CD1_2"], h["CD2_1"], h["CD2_2"] = -s * np.cos(th), s * np.sin(th), s * np.sin(th), s * np.cos(th)
+    h["HISTORY"] = f"FoV rotated by {rotation_deg}deg counterclockwise around center (32, 34)"
+    fits.HDUList([fits.PrimaryHDU(), fits.ImageHDU(img, header=h, name="SCI")]).writeto(path, overwrite=True)
+
+
+def test_overlay_popover_and_compass_roses(app, win, tmp_path):
+    path = str(tmp_path / "band4_wcs.fits")
+    _wcs_file(path)
+    win.open_paths([path])
+    win.show_frame(len(win.session.frames) - 1)
+    app.processEvents()
+    c = win.canvas
+    assert c.cmap_name() == "roman4"                                   # Band 4 -> the red map through "auto"
+    assert c.sky_axes is not None and abs(c.sky_axes["N"][0] - 0.5) < 1e-3   # north 30° from +y toward +x
+    assert c.det_axes is not None and abs(c.det_axes["X"][1] - 0.5) < 1e-3   # detector X rotated 30° ccw
+    # the overlay popover: toggle buttons mirror the actions both ways, and reach every canvas
+    pop = win.overlay_popover
+    assert not pop.is_open() and pop.tab.isVisible() and win.display_popover.tab.x() < pop.tab.x()
+    win.a_overlay.setChecked(True)
+    for _ in range(3):
+        app.processEvents()
+    assert pop.is_open() and pop.geometry().intersects(win.grid.geometry())
+    win.overlay_toggles["sky"].setChecked(False)
+    assert not win.a_compass_sky.isChecked() and not c.show_compass_sky
+    win.a_compass_det.setChecked(False)
+    assert not win.overlay_toggles["det"].isChecked() and not c.show_compass_det
+    win.overlay_toggles["crosshair"].setChecked(True)
+    assert win.a_crosshair.isChecked() and c.show_crosshair
+    win.a_compass_sky.setChecked(True)
+    win.a_compass_det.setChecked(True)
+    assert c.grab().width() > 0                                        # paints with both roses
+    # a sample file without a WCS has no sky rose but keeps the detector one (identity axes)
+    win.show_frame(0)
+    app.processEvents()
+    assert win.canvas.sky_axes is None and win.canvas.det_axes["X"] == (1.0, 0.0)
+    win.a_overlay.setChecked(False)

@@ -35,6 +35,15 @@ def test_dq_names():
     assert cgi.dq_summary(1) == "bad pixel unspecified"
 
 
+def test_band_and_default_cmap():
+    from astropy.io import fits
+    h = fits.Header()
+    assert cgi.band(h) is None and cgi.default_cmap(h) == "roman2"
+    for name, band, cmap in (("1F", 1, "roman2"), ("1A", 1, "roman2"), ("3C", 3, "roman2"), ("4F", 4, "roman4"), ("4b", 4, "roman4")):
+        h["CFAMNAME"] = name
+        assert cgi.band(h) == band and cgi.default_cmap(h) == cmap
+
+
 def test_detector_regions_and_frame_kind():
     regs = cgi.detector_regions((1200, 2200))
     assert regs["image"] == (1088, 13, 1024, 1024)
@@ -142,3 +151,32 @@ def test_instrument_cells_and_summary():
     nd = instrument.train_cells(fits.Header({"FPAMNAME": "ND225", "FSAMNAME": "R2C2", "SPAMNAME": "SPECROT"}), (50, 60))
     byk = {c.key: c for c in nd}
     assert "OD 2.25" in byk["FPAM"].detail and byk["FSAM"].extra["slit"].rotation_deg == 60 and byk["EXCAM"].name == "60x50"
+
+
+def test_compass_axes():
+    from astropy.io import fits
+    from astropy.wcs import WCS
+    from corgicam.core import compass
+    # a TAN WCS rotated 30° (north toward the upper left), 21.8 mas pixels
+    h = fits.Header()
+    h["CTYPE1"], h["CTYPE2"] = "RA---TAN", "DEC--TAN"
+    h["CRPIX1"], h["CRPIX2"], h["CRVAL1"], h["CRVAL2"] = 33.0, 33.0, 10.0, 20.0
+    s = 21.8 / 3.6e6
+    th = np.radians(30.0)
+    h["CD1_1"], h["CD1_2"], h["CD2_1"], h["CD2_2"] = -s * np.cos(th), s * np.sin(th), s * np.sin(th), s * np.cos(th)
+    axes = compass.sky_axes(WCS(h), 32.0, 32.0)
+    n, e = axes["N"], axes["E"]
+    assert abs(n[0] - np.sin(th)) < 1e-3 and abs(n[1] - np.cos(th)) < 1e-3       # north 30° from +y toward +x
+    assert abs(n[0] * e[0] + n[1] * e[1]) < 1e-3                                  # east is perpendicular to north
+    assert e[0] < 0                                                               # east points left-ish (RA grows to the left)
+    # degenerate corgidrp placeholder (all-zero CD) -> no sky rose
+    for k in ("CD1_1", "CD1_2", "CD2_1", "CD2_2"):
+        h[k] = 0.0
+    assert compass.sky_axes(WCS(h), 32.0, 32.0) is None and compass.sky_axes(None, 0, 0) is None
+    # detector axes: identity until corgidrp's northup leaves its HISTORY line
+    plain = fits.Header()
+    assert compass.detector_axes(plain) == {"X": (1.0, 0.0), "Y": (-0.0, 1.0)}
+    plain["HISTORY"] = "FoV rotated by 90.0deg counterclockwise around center (99, 99)"
+    assert compass.northup_rotation(plain) == 90.0
+    ax = compass.detector_axes(plain)
+    assert abs(ax["X"][0]) < 1e-9 and abs(ax["X"][1] - 1) < 1e-9 and abs(ax["Y"][0] + 1) < 1e-9

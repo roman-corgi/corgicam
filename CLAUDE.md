@@ -29,6 +29,7 @@ layout, the same theme engine as `../corgidrp_gui` and `../corgisim_gui` (a copy
     corgicam/ui/canvas.py       ImageCanvas: paint through the transform, mouse/keys, overlays, box mode
     corgicam/core/instrument.py train_cells(header, shape) -> the eight optical-train cells; summary(header, shape); tables from corgisim_gui
     corgicam/core/dqstyle.py    DQLayer (bit, colour, alpha, shown) per corgidrp flag; compose(dq, layers) -> RGBA; to_list/from_list for settings
+    corgicam/core/compass.py    sky_axes(wcs, x, y) -> N/E unit vectors in image pixels; detector_axes(header) (corgidrp northup HISTORY line)
     corgicam/ui/panels.py       ReadoutStrip (DS9 info strip above the image), Panner, Magnifier, ColorBar, CutsPanel/ProfilePlot, StatsPanel, FrameList
     corgicam/ui/header_view.py  HeaderTable, HeaderPanel (HDU drop-down, filter, copy; tables built lazily)
     corgicam/ui/dq_dialog.py    DQOverlayDialog: non-modal per-bit show/colour/opacity rows (Overlay > DQ overlay colours…)
@@ -49,10 +50,20 @@ layout, the same theme engine as `../corgidrp_gui` and `../corgisim_gui` (a copy
 - Themes: widget properties `role="section|panel|primary|readout|readout_key|readout_value|readout_block|readout_rule|tool_caption|tool_value|log|data|hint"`,
   `QLabel[chip=...]`; the QSS template got `QSlider`, readout, toolbar caption, `section_bar`, `collapser`, `canvas_frame`,
   `canvas_tools` and `readout_file` rules at its end.
+- The top row is `ViewerWindow.sec_top` (a CollapsibleSection); folded, `ImageCanvas.pill` (ReadoutPill, same roles as the
+  zoom tools) shows the cursor readout on the hovered pane (`_sync_pills`).
 - The zoom (with rotation and flips) and the − + Fit 1:1 buttons are `ImageCanvas.tools` (`ZoomTools`, roles `canvas_tools`,
   `canvas_tool_text`, `canvas_tool`), a translucent pill in the canvas's top-right corner; not in the toolbar.
-- Colour maps live in `core/stretch._ANCHORS`; "roman2" is first and the default: designed in OKLab (lightness linear, purple
-  shadows, Roman light blue mid-tones) by `tools/make_roman_cmap.py`, stored as 65 anchors. "roman" is the plain RGB ramp.
+- Colour maps live in `core/stretch._ANCHORS`; "roman2" (blue) and "roman4" (red) are first, designed in OKLab (purple shadows;
+  roman2 lightness-linear, roman4's lightness bent by up to 0.12 so the bright end stays red) by `tools/make_roman_cmap.py [roman2|roman4]`, stored as 65 anchors; "roman" is the plain RGB ramp.
+  The default `DisplaySettings.cmap` is `stretch.AUTO_CMAP` ("auto"): `ViewPane.present` sets `ImageCanvas.auto_cmap` from
+  `cgi.default_cmap(header)` (Band 4 -> roman4, else roman2) and `ImageCanvas.lut()`/`cmap_name()` resolve it.
+- A cube's slice control is `ImageCanvas.slicer` (`SliceSlider`, hand-painted, left edge), fed by `ViewPane.present`
+  through `set_slices`; its `slice_requested` is wired per pane in `_new_pane`. There is no toolbar slice group.
+- Compass roses are drawn by `ImageCanvas._draw_rose` from `sky_axes`/`det_axes` (unit vectors in image pixels from
+  `core/compass.py`, set by `ViewPane.present` with the layer's header); colours sky = ok, detector = warn.
+- The Display and Overlay popovers share the colour bar as anchor (`Popover(align="left"/"right")`); the Overlay one holds
+  `overlay_toggles` (QToolButtons, role `overlay_toggle`) two-way bound to the overlay actions.
 - Panes: `ViewerWindow.pane` is the current pane, `win.canvas` is a property for its canvas, `win.display` its
   DisplaySettings (`session.display` is kept pointing at it); other panes get copies, and `_propagate_display` applies
   the locked fields. A pane's layer and slice live on the pane (`Frame.plane_at/plane_of_at/limits_at`), never on

@@ -1,7 +1,7 @@
 """Panes: several images side by side (DS9's tiled frames).
 
 A :class:`ViewPane` is one view: a caption bar (file name and slice, the layer drop-down, a close
-button) over an :class:`ImageCanvas`, and the state of what it shows (``frame``, ``layer``, ``slice``). Two panes may
+button) over an :class:`ImageCanvas` (whose slice slider the pane feeds for cubes), and the state of what it shows (``frame``, ``layer``, ``slice``). Two panes may
 show the same file at different layers or slices; the layer and slice live here, not in the Frame.
 :class:`PaneGrid` tiles the panes (grid, one row or one column). The viewer window keeps one pane
 *current*: the toolbar, readout, panner, colour bar and cuts follow it, and it gets an accent border
@@ -13,7 +13,7 @@ import math
 
 from qtpy import QtCore, QtWidgets
 
-from ..core import cgi
+from ..core import cgi, compass
 from ..core.session import DisplaySettings, Frame
 from .canvas import ImageCanvas
 from .widgets.themed import ElidedLabel
@@ -139,6 +139,8 @@ class ViewPane(QtWidgets.QFrame):
         self.frame = frame
         if frame is None or not frame.loaded:
             self.canvas.set_plane(None, 0, 1)
+            self.canvas.set_slices("", [], 1, 0)
+            self.canvas.set_compass(None, None)
             self.caption.setFullText(frame.name + "  (unreadable)" if frame is not None else "")
             self.caption.setToolTip(frame.error or "" if frame is not None else "")
             self._fill_layers(None)
@@ -146,6 +148,7 @@ class ViewPane(QtWidgets.QFrame):
         lay = frame.layer_named(layer if layer is not None else self.layer)
         if lay is None:
             self.canvas.set_plane(None, 0, 1)
+            self.canvas.set_slices("", [], 1, 0)
             self.caption.setFullText(frame.name + "  (no image)")
             return False
         self.layer = lay.name
@@ -155,9 +158,13 @@ class ViewPane(QtWidgets.QFrame):
         lo, hi = frame.limits_at(self.layer, self.slice, display)
         dq = frame.plane_of_at("dq", self.layer, self.slice) if lay.kind != "dq" else None
         self.canvas.set_display(display)
+        self.canvas.auto_cmap = cgi.default_cmap(frame.header)
         self.canvas.set_plane(plane, lo, hi, dq, keep_view=keep_view)
+        self.canvas.set_slices(lay.slice_axis, lay.slice_labels, lay.n_slices, self.slice)
         star = cgi.star_location(frame.header, plane.shape)
         self.canvas.set_star((star.x, star.y) if star else None)
+        at = (star.x, star.y) if star else ((plane.shape[1] - 1) / 2, (plane.shape[0] - 1) / 2)
+        self.canvas.set_compass(compass.sky_axes(frame.wcs(), *at), compass.detector_axes(lay.header))   # northup's HISTORY line is in the extension header
         self.canvas.set_overlays(regions=cgi.detector_regions(plane.shape))
         self.caption.setFullText(self.title())
         self.caption.setToolTip(frame.path)

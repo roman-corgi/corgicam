@@ -15,9 +15,11 @@ it. The status bar always shows where you are in the list (4/62) and how many fi
 ## Layers and cubes
 The **Layer** drop-down on each pane's bar switches that pane between the file's image extensions:
 SCI, ERR, DQ and any extra image HDU (KL_THRU, CT_THRU, PTC...), so one pane can show ERR while
-another shows SCI. For cubes a slice group appears in the toolbar for the current pane: the axis
-name, a slider and the current slice with its position ("KL 4 · 2/3"); the pane's bar and the
-readout's Layer row repeat it.
+another shows SCI. For cubes a translucent slider floats on the left edge of the pane's image: the
+axis name on top, a tick per slice, a knob at the current slice with its label beside it ("KL 4") and
+the position ("2/3") at the bottom. Drag the knob or click a tick to pick a slice, scroll over it to
+step; the pane's bar and the readout's Layer row repeat the slice. Short cubes get a short slider,
+long ones use the pane's height.
 Slices are KL modes (`KLMODEi`), Stokes I/Q/U/V (`CTYPE3 = STOKES`), wavelengths (`CTYPE3 = WAVE`) or
 plain indices; `.` and `,` step through them. ERR cubes carry the SCI labels; a 2D ERR with several
 error terms shows them as "term i".
@@ -28,10 +30,13 @@ controls) and a panel opens over the image, without moving anything else, with:
 **Scale** (stretch): linear, log, sqrt, squared, asinh, sinh, histeq (DS9's definitions).
 **Limits**: minmax, zscale, 99.5/99/98/95/90 % (symmetric cuts), user. The two boxes beside the
 colour bar always show the limits in use; type a value in either and press Enter to set your own
-(Limits switches to user). **Map**: roman2 (the default: perceptually uniform, black
-through purple-tinged Roman navy and Roman light blue to white), roman (the plain navy-to-light-blue
-ramp), grey, inferno, viridis, magma, cividis, heat, cool, rainbow, bb, a, sls, ink (white to
-navy), coolwarm, theme; **Invert** flips it. Right-drag
+(Limits switches to user). **Map**: auto (the default: picks the map from the file's band, see
+below), roman2 (perceptually uniform, black through purple-tinged Roman navy and Roman light blue
+to white), roman4 (its Band 4 partner: purple shadows, crimson mid-tones, a vermilion bright end that only runs to white at the very top; its lightness bends by up to 0.12 to hold the red),
+roman (the plain navy-to-light-blue ramp), grey, inferno, viridis, magma, cividis, heat, cool,
+rainbow, bb, a, sls, ink (white to navy), coolwarm, theme; **Invert** flips it. With **auto**, Band
+1 (1F, 1A, 1B, 1C) and the spectroscopy bands get the blue roman2 and Band 4 (4F, 4A, 4B, 4C) the
+red roman4, read from `CFAMNAME`; a file without a filter is blue. The default scale is linear. Right-drag
 on the image changes contrast (up/down) and bias (left/right) like DS9; the panel's Reset button
 (or Color > Reset contrast and bias) undoes it. The Scale and Color menus offer the same choices.
 Scale, limits and colours are shared by all files, so flipping through a sequence compares like
@@ -48,7 +53,9 @@ current zoom is written in the top-right corner of the image ("10.8×"), with "r
 next file has the same shape.
 
 ## Info
-The top row is DS9's: the **Panner** (whole image, visible area outlined; click or drag it), the
+The top row is DS9's, and it folds upward like the bottom sections (click its bar, Ctrl+P, or
+Panels menu); folded, the cursor readout (X, Y, value, ERR, DQ, Δ, r, PA) floats on the image under
+the mouse instead. Open, it holds the **Panner** (whole image, visible area outlined; click or drag it), the
 **Magnifier** (pixels around the cursor; `C` toggles a crosshair) and **Info**, three blocks of
 key/value rows with the file name on its title bar (long names are elided in the middle; the full
 path is the tooltip). The first block identifies what is shown: object (level, mode, filter, mask,
@@ -97,9 +104,21 @@ in the other panes. The readout and magnifier always show the pane under the mou
 remembered.
 
 ## Overlays
+Click the **Overlay** tab beside the Display one at the centre of the colour bar (or press `O`)
+for a panel of toggle buttons: Crosshair, Star, Regions, DQ, Sky N/E, Detector X/Y and 1-based,
+plus buttons for the DQ colours window and the Δ reference. The Overlay menu has the same items.
+
 Star marker at `STARLOCX/Y` (or CRPIX for L3+ products), detector regions on full 1200x2200 /
 2200x2200 frames (image area, prescan, parallel and serial overscan), crosshair (`C`), and the
-**DQ overlay** (`D`): every flagged pixel painted in the colour of its flag. Overlay > "DQ overlay
+**DQ overlay** (`D`): every flagged pixel painted in the colour of its flag.
+
+**Compass roses.** Two small roses sit in the bottom corners of each pane. Bottom left, in green,
+the **sky** rose: arrows toward north and east, differentiated from the extension's celestial WCS
+at the star; it is hidden when there is no WCS (corgidrp's all-zero placeholder CD matrix counts
+as none). Bottom right, in amber, the **detector** rose: the detector's own +X and +Y. Up to L2b
+those are the image axes; from L3 corgidrp's north-up step has rotated the field and records the
+angle only in a HISTORY line ("FoV rotated by … deg counterclockwise"), which corgicam reads, so
+the rose shows where the detector axes went. Both roses follow the view's rotation and flips. Overlay > "DQ overlay
 colours…" opens a small window with one row per corgidrp flag bit (bad pixel, replaced value, hot
 pixel, saturated, non-linear, cosmic ray, too bright for photon counting, …, plus "other flags" for
 bits the table does not name): a checkbox to draw it, its colour (click the swatch), its opacity,

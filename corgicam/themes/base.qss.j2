@@ -1097,6 +1097,20 @@ QToolButton[role="popover_tab"] {
     color: {{ d.label }};
     font-weight: {{ ty.label_weight }};
 }
+QToolButton[role="overlay_toggle"] {
+    padding: 3px 10px;
+    min-height: 20px;
+    border: {{ hair }}px solid {{ p.line }};
+    {% if r %}border-radius: {{ [r, 5] | min }}px;{% endif %}
+    color: {{ p.muted }};
+    background: {{ p.surface_alt }};
+}
+QToolButton[role="overlay_toggle"]:checked {
+    color: {{ p.selection_text }};
+    background: {{ p.selection }};
+    border-color: {{ p.primary }};
+    font-weight: bold;
+}
 QToolButton[role="popover_tab"]:checked {
     background: {{ d.hover }};
 }

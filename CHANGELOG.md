@@ -26,6 +26,18 @@ list with LRU cache; five themes; xpra remote recipe; 20 offscreen tests.
   extension on the pane's bar), Extensions side by side, Cube slices side by side (Shift+E), Files side by side (Files window); locks across panes for pan/zoom, scale and
   limits, colour, cube slice, file stepping and cursor (per-pane display settings when a lock is off); the readout and
   magnifier follow the pane under the mouse, everything else the current pane (`ui/pane.py`).
+- The top row (panner, magnifier, Info) folds upward (Ctrl+P); folded, the cursor readout floats as a translucent
+  pill in the image's top-left corner.
+- A cube's slices are a translucent vertical slider on the left edge of the pane's image (axis name, a tick per slice,
+  a knob with the slice label, the position); the toolbar's slice group is gone.
+- Colour map "auto" (the new default) picks the map from the file's band: the blue "roman2" for Band 1 and the
+  spectroscopy bands, the new red "roman4" (purple shadows, crimson mid-tones, vermilion bright end; OKLab, lightness bent by up to 0.12 to hold the red)
+  for Band 4.
+- Compass roses in the bottom corners of each pane: north/east from the WCS (green, left) and the detector's X/Y
+  (amber, right; rotated for north-up L3+ products using corgidrp's HISTORY line), following rotation and flips;
+  `core/compass.py`.
+- An **Overlay** popover (`O`) beside the Display one: toggle buttons for crosshair, star, regions, DQ, the two
+  compass roses and 1-based coordinates, plus the DQ colours and Δ reference buttons.
 - The Layer drop-down moved from the toolbar to each pane's bar: every pane picks its own extension.
 - Files window: a right-click no longer shows the row; its menu has Show in the current pane, Open in a new pane,
   Show side by side and Remove.
