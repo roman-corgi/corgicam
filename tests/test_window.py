@@ -569,3 +569,59 @@ def test_overlay_popover_and_compass_roses(app, win, tmp_path):
     app.processEvents()
     assert win.canvas.sky_axes is None and win.canvas.det_axes["X"] == (1.0, 0.0)
     win.a_overlay.setChecked(False)
+
+
+def _recipe_file(path, n=2):
+    """A corgidrp-style file with a recipe chain (RECIPE, RECIPE2, NRECIPES) in the SCI header."""
+    import json
+    import numpy as np
+    from astropy.io import fits
+    h = fits.Header()
+    h["DATALVL"], h["CFAMNAME"] = "L2b", "1F"
+    recipes = [{"name": f"step_{i}", "template": False, "inputs": [f"in{i}.fits"], "drpconfig": {"track_individual_errors": i == 1},
+                "steps": [{"name": "prescan_biassub", "keywords": {"n": i, "scale": 1.5}}, {"name": "save"}]} for i in range(1, n + 1)]
+    for i, r in enumerate(recipes):
+        h["RECIPE" if i == 0 else f"RECIPE{i + 1}"] = json.dumps(r)
+    if n > 1:
+        h["NRECIPES"] = n
+    fits.HDUList([fits.PrimaryHDU(), fits.ImageHDU(np.zeros((16, 16), np.float32), header=h, name="SCI")]).writeto(path, overwrite=True)
+
+
+def test_recipe_window(app, win, tmp_path):
+    from corgicam import theming
+    from corgicam.ui.recipe_window import json_html
+    path = str(tmp_path / "chain_l2b.fits")
+    _recipe_file(path, 2)
+    win.open_paths([path])
+    win.show_frame(len(win.session.frames) - 1)
+    assert win.recipe_window is None
+    win.a_recipe.trigger()
+    app.processEvents()
+    w = win.recipe_window
+    assert w.isVisible() and not w.isModal() and w.path == path
+    assert len(w.views) == 2 and w.tabs.count() == 2 and w.tabs.tabBar().isVisible() and not w.empty.isVisible()
+    assert "2 recipes" in w.file_label.text() and w.tabs.tabText(1).startswith("RECIPE2")
+    v = w.views[0]
+    assert "2 steps" in v.summary.text()
+    assert [l.text() for l in v.step_labels] == ["prescan_biassub", "save"] and v.steps_host.isVisible()
+    assert v.step_labels[0].property("step") == "done" and "n = 1" in v.step_labels[0].toolTip()
+    assert v.jump_to_step(1) and v.text.textCursor().selectedText() == '"name": "save"'
+    assert not v.jump_to_step(5)
+    html = v.text.toHtml()
+    pal = theming.current_theme().palette
+    assert pal.primary.lower() in html.lower() and pal.ok.lower() in html.lower()          # keys and strings are coloured
+    assert v.text.toPlainText().startswith("{\n  \"name\": \"step_1\"")
+    assert "keywords" in json_html({"keywords": {"n": 1}}) and "1.5" in v.plain_text()
+    # Copy JSON and Save as… use the shown tab
+    w.tabs.setCurrentIndex(1)
+    w.copy_current()
+    assert '"name": "step_2"' in QtWidgets.QApplication.clipboard().text()
+    out = str(tmp_path / "r.json")
+    w.write_to(out, w.current_view())
+    assert '"step_2"' in open(out).read()
+    # follows the current frame while visible; a file without a recipe shows the hint
+    win.show_frame(0)
+    app.processEvents()
+    assert w.path != path and not w.tabs.isVisible() and w.empty.isVisible() and not w.copy_btn.isEnabled()
+    win.theme_changed(theming.current_theme())
+    w.close()

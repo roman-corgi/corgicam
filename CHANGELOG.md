@@ -36,6 +36,10 @@ list with LRU cache; five themes; xpra remote recipe; 20 offscreen tests.
 - Compass roses in the bottom corners of each pane: north/east from the WCS (green, left) and the detector's X/Y
   (amber, right; rotated for north-up L3+ products using corgidrp's HISTORY line), following rotation and flips;
   `core/compass.py`.
+- A **Recipe** window (`J`, Recipe button, Panels menu): the corgidrp recipe(s) in the header (`RECIPE`, `RECIPE2`...,
+  `NRECIPES`) as colour-coded JSON, one tab per recipe with name and inputs and the steps as corgidrp_gui-style boxes (click one to jump to it); Copy JSON and Save as…;
+  `core/recipes.py`, `ui/recipe_window.py`.
+- The instrument strip keeps its cells at full size and scrolls sideways when the viewer is too narrow.
 - An **Overlay** popover (`O`) beside the Display one: toggle buttons for crosshair, star, regions, DQ, the two
   compass roses and 1-based coordinates, plus the DQ colours and Δ reference buttons.
 - The Layer drop-down moved from the toolbar to each pane's bar: every pane picks its own extension.

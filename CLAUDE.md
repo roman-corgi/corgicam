@@ -29,12 +29,15 @@ layout, the same theme engine as `../corgidrp_gui` and `../corgisim_gui` (a copy
     corgicam/ui/canvas.py       ImageCanvas: paint through the transform, mouse/keys, overlays, box mode
     corgicam/core/instrument.py train_cells(header, shape) -> the eight optical-train cells; summary(header, shape); tables from corgisim_gui
     corgicam/core/dqstyle.py    DQLayer (bit, colour, alpha, shown) per corgidrp flag; compose(dq, layers) -> RGBA; to_list/from_list for settings
+    corgicam/core/recipes.py    recipes(headers) -> Recipe(key, hdu, raw, data) from RECIPE/RECIPE<n>; tokens(obj) -> (kind, text) JSON tokens
     corgicam/core/compass.py    sky_axes(wcs, x, y) -> N/E unit vectors in image pixels; detector_axes(header) (corgidrp northup HISTORY line)
     corgicam/ui/panels.py       ReadoutStrip (DS9 info strip above the image), Panner, Magnifier, ColorBar, CutsPanel/ProfilePlot, StatsPanel, FrameList
     corgicam/ui/header_view.py  HeaderTable, HeaderPanel (HDU drop-down, filter, copy; tables built lazily)
+    corgicam/ui/recipe_window.py RecipeWindow: non-modal tool window, a tab per recipe, JSON coloured per token kind from the palette, steps as `step_label` boxes (J)
     corgicam/ui/dq_dialog.py    DQOverlayDialog: non-modal per-bit show/colour/opacity rows (Overlay > DQ overlay colours…)
     corgicam/ui/pane.py         ViewPane (bar with caption, layer drop-down and ✕, over an ImageCanvas; frame/layer/slice/display of its own) and PaneGrid
     corgicam/ui/instrument_panel.py  OpticalTrainStrip + InstrumentPanel (corgisim_gui's Setup View strip, from the header); ui/glyphs.py paints the elements
+    corgicam/ui/widgets/flow.py  FlowLayout (copied from corgidrp_gui): the recipe window's step boxes wrap onto rows
     corgicam/ui/widgets/collapsible.py  CollapsibleSection (bottom sections that fold to their bar)
     corgicam/ui/widgets/popover.py  Popover + PopoverTab: a panel floating over the image above an anchor (the display controls)
     corgicam/ui/widgets/docks.py  DockTitleBar (Qt-drawn dock title) and DockSnapper (our own edge snap: Qt's drop
@@ -70,5 +73,8 @@ layout, the same theme engine as `../corgidrp_gui` and `../corgisim_gui` (a copy
   the Frame, so one file can be shown twice. Per-pane canvas signals are connected in `_new_pane` with the pane bound.
 - The DQ overlay is per bit (`core/dqstyle.compose` -> `render.rgba_to_qimage`, cached in `ImageCanvas._dq_image`); the layer list
   is saved as JSON under `viewer/dq_layers`.
+- Tool windows (DQ colours, Recipe) are created on first use, kept on the ViewerWindow (`dq_dialog`, `recipe_window`) and
+  refreshed from `show_frame` only while visible; the Recipe window recolours in `theme_changed` (its colours are inline HTML).
+- The instrument strip sits in a `QScrollArea` (`InstrumentPanel.scroll`) at its full width: a narrow window scrolls it sideways.
 - Panels that are folded must stay cheap: `HeaderPanel` and `InstrumentPanel` store the file and refresh on `showEvent`.
 - Overlay colours come from the theme palette: star = action, crosshair/regions = secondary, box/DQ = warn.

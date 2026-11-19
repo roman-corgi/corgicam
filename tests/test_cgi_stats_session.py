@@ -1,3 +1,4 @@
+import json
 import os
 
 import numpy as np
@@ -180,3 +181,26 @@ def test_compass_axes():
     assert compass.northup_rotation(plain) == 90.0
     ax = compass.detector_axes(plain)
     assert abs(ax["X"][0]) < 1e-9 and abs(ax["X"][1] - 1) < 1e-9 and abs(ax["Y"][0] + 1) < 1e-9
+
+
+def test_recipes_and_tokens():
+    from corgicam.core import recipes as rc
+    r1 = {"name": "l2b_to_polcal", "template": False, "drpconfig": {"track_individual_errors": False},
+          "inputs": ["a.fits", "b.fits"], "steps": [{"name": "prescan_biassub", "keywords": {"n": 2, "x": 1.5}}, {"name": "save"}]}
+    r2 = {"name": "l1_to_l2a", "inputs": "See RECIPE header value in a.fits", "steps": [], "note": None}
+    ext = fits.Header({"RECIPE": json.dumps(r1), "RECIPE2": json.dumps(r2), "NRECIPES": 2})
+    found = rc.recipes([("PRIMARY", fits.Header()), ("SCI", ext)])
+    assert [r.key for r in found] == ["RECIPE", "RECIPE2"] and all(r.ok for r in found)
+    assert found[0].name == "l2b_to_polcal" and found[0].summary() == "l2b_to_polcal · 2 steps · 2 inputs"
+    assert found[0].step_names() == ["prescan_biassub", "save"]
+    assert found[1].summary() == "l1_to_l2a · 0 steps · inputs: See RECIPE header value in a.fits"
+    # a mock placeholder is kept (not JSON), an empty value and a duplicate are skipped
+    mock = rc.recipes([("SCI", fits.Header({"RECIPE": "Mock"})), ("PRIMARY", fits.Header({"RECIPE": "Mock", "RECIPE2": ""}))])
+    assert len(mock) == 1 and not mock[0].ok and mock[0].error.startswith("not JSON") and mock[0].summary() == "Mock"
+    assert rc.recipes([("SCI", fits.Header())]) == []
+    toks = rc.tokens(r1)
+    assert "".join(t for _, t in toks) == json.dumps(r1, indent=2) == rc.text(r1)
+    kinds = {k for k, _ in toks}
+    assert kinds == {"punct", "ws", "key", "string", "number", "bool"}
+    assert ("number", "1.5") in toks and ("bool", "false") in toks and ("key", '"steps"') in toks
+    assert ("null", "null") in rc.tokens(r2) and rc.text({}) == "{}" and rc.text([]) == "[]"

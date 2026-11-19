@@ -75,10 +75,22 @@ float it. The Files window behaves the same way. Snapping needs room: if the vie
 the window beside the image, Qt leaves it floating, so widen the viewer first. The display limits sit left and right of the colour
 bar under the image (editable when Limits is "user").
 
+## Recipe window
+`J`, the Recipe button or Panels > Recipe window opens the corgidrp recipe(s) recorded in the file's
+header in a window of its own (it does not snap). corgidrp's walker stores the recipe it ran as JSON in
+the `RECIPE` keyword of the image extension, and a chain of recipes as `RECIPE`, `RECIPE2`, ... with
+`NRECIPES`; the window shows one tab per recipe (oldest first) with the recipe's name, step and input
+counts and its steps as a row of boxes (as in corgidrp_gui's status console; hover one for its keywords,
+click it to jump to it in the JSON) over the pretty-printed JSON, coloured by kind: keys in the theme's
+primary colour, strings green, numbers amber, true/false/null in the action colour. Copy JSON puts the shown
+recipe on the clipboard, Save as… writes it to a .json file (ready to feed back to corgidrp). The window
+follows the current frame while it is open; a mock placeholder ("Mock") is shown as text.
+
 ## Instrument configuration
 The **Instrument configuration** section at the bottom (Ctrl+I, or the Instrument button) draws
 the optical train as in corgisim_gui's Setup View - DM1/DM2, SPAM, FPAM, LSAM, FSAM, CFAM, DPAM,
-EXCAM - from the `*NAME` mechanism keywords, with the coronagraph mode and its dark hole, the filter
+EXCAM - from the `*NAME` mechanism keywords (the strip keeps its full width and gets a scroll bar
+under it when the viewer is narrower), with the coronagraph mode and its dark hole, the filter
 and λ/D, the field stop or slit, the DPAM element, exposure, gain and photon counting beside it. A
 cell shows "?" when the header lacks that keyword. Hover a cell for the keyword behind it.
 

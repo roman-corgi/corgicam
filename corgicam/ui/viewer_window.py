@@ -25,6 +25,7 @@ from ..core.session import Session
 from .base import ThemedWindow
 from .canvas import ImageCanvas
 from .dq_dialog import DQOverlayDialog
+from .recipe_window import RecipeWindow
 from .header_view import HeaderPanel
 from .instrument_panel import InstrumentPanel
 from .pane import PaneGrid, ViewPane
@@ -56,6 +57,7 @@ HELP_TEXT = """<h3>Mouse</h3>
 <tr><td><b>C</b> / <b>D</b> / <b>I</b></td><td>crosshair / DQ overlay / invert colours</td></tr>
 <tr><td><b>S</b> / <b>O</b></td><td>Display controls / Overlay toggles (compass roses, star, regions, DQ…) in panels over the image</td></tr>
 <tr><td><b>H</b> / <b>L</b> / <b>T</b></td><td>header / files / cuts window (drag one to an edge of the viewer to snap it in)</td></tr>
+<tr><td><b>J</b></td><td>recipe window: the corgidrp recipe(s) recorded in the header, as colour-coded JSON</td></tr>
 <tr><td><b>Ctrl+N</b> / <b>Ctrl+Shift+W</b></td><td>add a pane of the same file, then pick its extension in the pane's drop-down (or its slice, or another file) / remove the current pane</td></tr>
 <tr><td><b>Shift+E</b></td><td>a cube's slices side by side (View menu: more tilings and the locks)</td></tr>
 <tr><td><b>Esc</b></td><td>clear the statistics box</td></tr>
@@ -156,6 +158,7 @@ class ViewerWindow(ThemedWindow):
         self.frame_list.tile_requested.connect(self.tile_frames)
         self.frame_list.open_in_pane_requested.connect(self.open_in_new_pane)
         self.dq_dialog: DQOverlayDialog | None = None
+        self.recipe_window: RecipeWindow | None = None
         self.dock_files = self._dock("Files", self.frame_list, "dockFiles", QtCore.QSize(460, 520))
 
         # cuts + statistics: a third dock window, the plot above the statistics (tall, like the header)
@@ -614,6 +617,8 @@ class ViewerWindow(ThemedWindow):
         self.a_magnifier = self._act("Magnifier", self.sec_magnifier.setVisible, checkable=True, checked=True)
         self.a_header = self._act("Header window", lambda on: self._show_dock(self.dock_header, on), "H", checkable=True,
                                   tip="the FITS header browser: a window of its own; drag it to an edge of the viewer to snap it in")
+        self.a_recipe = self._act("Recipe window", self.show_recipe_window, "J",
+                                 tip="the corgidrp recipe(s) recorded in the file's header, as colour-coded JSON, in a window of its own")
         self.a_files = self._act("Files window", lambda on: self._show_dock(self.dock_files, on), "L", checkable=True,
                                  tip="the list of opened files: a window of its own; drag it to an edge of the viewer to snap it in")
         self.a_cuts = self._act("Cuts and statistics window", lambda on: self._show_dock(self.dock_cuts, on), "T", checkable=True,
@@ -692,7 +697,7 @@ class ViewerWindow(ThemedWindow):
         for a in (self.a_lock, self.a_onebased):
             o.addAction(a)
         p = self.add_menu("&Panels")
-        for a in (self.a_header, self.a_files, self.a_cuts):
+        for a in (self.a_header, self.a_recipe, self.a_files, self.a_cuts):
             p.addAction(a)
         p.addSeparator()
         for a in (self.a_top, self.a_panner, self.a_magnifier, self.a_display, self.a_overlay, self.a_instrument):
@@ -732,6 +737,7 @@ class ViewerWindow(ThemedWindow):
         spacer.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Preferred)
         tb.addWidget(spacer)
         tb.addAction(twin(self.a_header, "Header"))
+        tb.addAction(twin(self.a_recipe, "Recipe"))
         tb.addAction(twin(self.a_files, "Files"))
         tb.addAction(twin(self.a_cuts, "Cuts"))
         tb.addAction(twin(self.a_instrument, "Instrument"))
@@ -991,6 +997,7 @@ class ViewerWindow(ThemedWindow):
         self.cuts.set_plane(plane, star, (lo, hi))
         self.stats_panel.show_stats(plane, pane.canvas.box())
         self._update_dq_counts()
+        self._update_recipe_window()
         self.sync_display_controls()
         self._show_limit_values(lo, hi)
         self.colorbar.update()
@@ -1276,6 +1283,26 @@ class ViewerWindow(ThemedWindow):
             dq = self.canvas.dq_plane()
             self.dq_dialog.set_counts(dqstyle.counts(dq, self.canvas.dq_layers) if dq is not None else {})
 
+    def show_recipe_window(self) -> None:
+        """The recipe(s) in the current file's header, in a window of its own (J)."""
+        if self.recipe_window is None:
+            self.recipe_window = RecipeWindow(self)
+        self._update_recipe_window(force=True)
+        self.recipe_window.show()
+        self.recipe_window.raise_()
+        self.recipe_window.activateWindow()
+
+    def _update_recipe_window(self, force: bool = False) -> None:
+        """Follow the current frame while the window is visible (cheap: the headers are already in memory)."""
+        w = self.recipe_window
+        if w is None or not (force or w.isVisible()):
+            return
+        fr = self.pane.frame
+        if fr is None or not fr.loaded:
+            w.set_file(fr.path if fr is not None else "", [])
+        elif fr.path != w.path:
+            w.set_file(fr.path, fr.file.headers())
+
     def show_help(self) -> None:
         box = QtWidgets.QMessageBox(self)
         box.setWindowTitle("corgicam - mouse and keys")
@@ -1298,4 +1325,6 @@ class ViewerWindow(ThemedWindow):
         self.instrument.strip.update()
         self.display_popover.relayout()
         self.overlay_popover.relayout()
+        if self.recipe_window is not None:
+            self.recipe_window.retheme(theme)
         self._each_canvas(lambda c: (c.slicer.relayout(), c.slicer.update()))
