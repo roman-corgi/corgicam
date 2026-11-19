@@ -15,6 +15,10 @@ def test_limits_modes():
     lo, hi = st.limits(a, "zscale")
     assert -6 < lo < -1 and 1 < hi < 6
     lo, hi = st.limits(a, "99%")
+    assert st.LIMIT_MODES[2:4] == ("99.99%", "99.9%")
+    l1, h1 = st.limits(a, "99.9%")
+    l2, h2 = st.limits(a, "99.99%")
+    assert l2 <= l1 <= lo and hi <= h1 <= h2                      # tighter percentiles cut less
     assert -3.5 < lo < -2 and 2 < hi < 3.5
     assert st.limits(a, "user", (1.0, 2.0)) == (1.0, 2.0)
     assert st.limits(a, "user", (None, 2.0))[1] == 2.0

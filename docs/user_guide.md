@@ -28,7 +28,7 @@ error terms shows them as "term i".
 Click the small **display** tab at the centre of the colour bar (or press `S`, or Panels > Display
 controls) and a panel opens over the image, without moving anything else, with:
 **Scale** (stretch): linear, log, sqrt, squared, asinh, sinh, histeq (DS9's definitions).
-**Limits**: minmax, zscale, 99.5/99/98/95/90 % (symmetric cuts), user. The two boxes beside the
+**Limits**: minmax, zscale, 99.99/99.9/99.5/99/98/95/90 % (symmetric cuts), user. The two boxes beside the
 colour bar always show the limits in use; type a value in either and press Enter to set your own
 (Limits switches to user). **Map**: auto (the default: picks the map from the file's band, see
 below), roman2 (perceptually uniform, black through purple-tinged Roman navy and Roman light blue
