@@ -30,7 +30,11 @@ controls) and a panel opens over the image, without moving anything else, with:
 **Scale** (stretch): linear, log, sqrt, squared, asinh, sinh, histeq (DS9's definitions).
 **Limits**: minmax, zscale, 99.99/99.9/99.5/99/98/95/90 % (symmetric cuts), user. The two boxes beside the
 colour bar always show the limits in use; type a value in either and press Enter to set your own
-(Limits switches to user). **Map**: auto (the default: picks the map from the file's band, see
+(Limits switches to user). **Region**: which pixels the limit mode looks at: *image* (the whole plane),
+*box* (the box drawn with the Box tool on that pane; choosing it with no box arms the Box tool, and the limits
+follow the box as you drag it) or *IWA/OWA* (the pixels between the coronagraph's inner and outer working
+angles, the same annulus or bowtie the IWA/OWA overlay draws; a file whose header gives none falls back to
+the whole image). Typed user limits ignore the region. **Map**: auto (the default: picks the map from the file's band, see
 below), roman2 (perceptually uniform, black through purple-tinged Roman navy and Roman light blue
 to white), roman4 (its Band 4 partner: purple shadows, crimson mid-tones, a vermilion bright end that only runs to white at the very top; its lightness bends by up to 0.12 to hold the red),
 roman (the plain navy-to-light-blue ramp), grey, inferno, viridis, magma, cividis, heat, cool,

@@ -56,6 +56,7 @@ def parse_args(argv: list[str] | None = None):
     ap.add_argument("--recursive", "-r", action="store_true", help="walk folders recursively")
     ap.add_argument("--stretch", choices=stretch.STRETCHES, help="initial stretch")
     ap.add_argument("--limits", choices=stretch.LIMIT_MODES[:-1], help="initial display limits")
+    ap.add_argument("--region", choices=stretch.LIMIT_REGIONS, help="pixels the limits are computed from (image, box, IWA/OWA)")
     ap.add_argument("--cmap", choices=[stretch.AUTO_CMAP, *stretch.COLORMAPS, "theme"], help="initial colour map")
     ap.add_argument("--layer", choices=["sci", "err", "dq"], help="initial layer")
     ap.add_argument("--frame", type=int, default=0, metavar="N", help="start on the N-th file (0-based)")
@@ -71,6 +72,8 @@ def main(argv: list[str] | None = None) -> int:
         win.session.display.stretch = args.stretch
     if args.limits:
         win.session.display.limit_mode = args.limits
+    if args.region:
+        win.session.display.limit_region = args.region
     if args.cmap:
         win.session.display.cmap = args.cmap
     win.sync_display_controls()

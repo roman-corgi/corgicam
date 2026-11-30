@@ -10,6 +10,7 @@ from __future__ import annotations
 import numpy as np
 
 STRETCHES = ("linear", "log", "sqrt", "squared", "asinh", "sinh", "histeq")
+LIMIT_REGIONS = ("image", "box", "IWA/OWA")     # which pixels the limit modes look at (DisplaySettings.limit_region)
 LIMIT_MODES = ("minmax", "zscale", "99.99%", "99.9%", "99.5%", "99%", "98%", "95%", "90%", "user")
 LOG_EXPONENT = 1000.0
 

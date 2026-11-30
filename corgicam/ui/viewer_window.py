@@ -399,6 +399,11 @@ class ViewerWindow(ThemedWindow):
         self.limits_combo = QtWidgets.QComboBox()
         self.limits_combo.addItems(st.LIMIT_MODES)
         self.limits_combo.currentTextChanged.connect(self.set_limit_mode)
+        self.region_combo = QtWidgets.QComboBox()
+        self.region_combo.addItems(st.LIMIT_REGIONS)
+        self.region_combo.setToolTip("which pixels the limits are computed from: the whole image, the box drawn with the Box tool,\n"
+                                     "or the pixels between the coronagraph's IWA and OWA (the dark hole, from the header)")
+        self.region_combo.currentTextChanged.connect(self.set_limit_region)
         self.cmap_combo = QtWidgets.QComboBox()
         self.cmap_combo.addItems([st.AUTO_CMAP, *st.COLORMAPS, "theme"])
         self.cmap_combo.setToolTip("auto: the blue roman2 for Band 1 files, the soft red roman4 for Band 4")
@@ -408,13 +413,14 @@ class ViewerWindow(ThemedWindow):
         self.reset_cb_btn = QtWidgets.QPushButton("Reset contrast / bias")
         self.reset_cb_btn.setToolTip("undo right-drag contrast and bias changes")
         self.reset_cb_btn.clicked.connect(self._reset_contrast)
-        for col, (label, w) in enumerate((("Scale", self.stretch_combo), ("Limits", self.limits_combo), ("Map", self.cmap_combo))):
+        for col, (label, w) in enumerate((("Scale", self.stretch_combo), ("Limits", self.limits_combo), ("Region", self.region_combo),
+                                          ("Map", self.cmap_combo))):
             k = QtWidgets.QLabel(label)
             k.setProperty("role", "readout_key")
             grid.addWidget(k, 0, col)
             grid.addWidget(w, 1, col)
-        grid.addWidget(self.invert_check, 1, 3)
-        grid.addWidget(self.reset_cb_btn, 1, 4)
+        grid.addWidget(self.invert_check, 1, 4)
+        grid.addWidget(self.reset_cb_btn, 1, 5)
         self.display_popover = Popover("Display", body, self.colorbar, container, align="left")
 
     def _build_overlay_popover(self, container: QtWidgets.QWidget) -> None:
@@ -706,6 +712,7 @@ class ViewerWindow(ThemedWindow):
         # the Display popover's choices as action groups (no menu), so the window can keep them in step
         self.stretch_group = self._radio_menu(None, st.STRETCHES, self.session.display.stretch, self.set_stretch)
         self.limits_group = self._radio_menu(None, st.LIMIT_MODES, self.session.display.limit_mode, self.set_limit_mode)
+        self.region_group = self._radio_menu(None, st.LIMIT_REGIONS, self.session.display.limit_region, self.set_limit_region)
         self.cmap_group = self._radio_menu(None, [*st.COLORMAPS, "theme"], self.session.display.cmap, self.set_cmap)
         # actions driven from the popovers and the image: on the window so their shortcuts work without a menu
         self.addActions([self.a_invert, self.a_reset_cb, self.a_crosshair, self.a_star, self.a_regions, self.a_dq, self.a_dq_style,
@@ -1063,11 +1070,13 @@ class ViewerWindow(ThemedWindow):
     # ------------------------------------------------------------------ display settings
     def sync_display_controls(self) -> None:
         d = self.display
-        for combo, value in ((self.stretch_combo, d.stretch), (self.limits_combo, d.limit_mode), (self.cmap_combo, d.cmap)):
+        for combo, value in ((self.stretch_combo, d.stretch), (self.limits_combo, d.limit_mode), (self.region_combo, d.limit_region),
+                             (self.cmap_combo, d.cmap)):
             combo.blockSignals(True)
             combo.setCurrentText(value)
             combo.blockSignals(False)
-        for grp, value in ((self.stretch_group, d.stretch), (self.limits_group, d.limit_mode), (self.cmap_group, d.cmap)):
+        for grp, value in ((self.stretch_group, d.stretch), (self.limits_group, d.limit_mode), (self.region_group, d.limit_region),
+                           (self.cmap_group, d.cmap)):
             for a in grp.actions():
                 a.setChecked(a.data() == value)
         for w in (self.a_invert, self.invert_check):
@@ -1092,6 +1101,7 @@ class ViewerWindow(ThemedWindow):
             d = p.display
             if self.a_lock_scale.isChecked():
                 d.stretch, d.limit_mode, d.user_lo, d.user_hi = src.stretch, src.limit_mode, src.user_lo, src.user_hi
+                d.limit_region = src.limit_region
             if self.a_lock_color.isChecked():
                 d.cmap, d.invert, d.contrast, d.bias = src.cmap, src.invert, src.contrast, src.bias
 
@@ -1131,6 +1141,24 @@ class ViewerWindow(ThemedWindow):
             d.user_lo, d.user_hi = lo, hi
         if name != d.limit_mode:
             d.limit_mode = name
+            self._apply_display()
+        else:
+            self.sync_display_controls()
+
+    def set_limit_region(self, name: str) -> None:
+        """Limits from the whole image, the pane's box or the IWA/OWA annulus (stretch.LIMIT_REGIONS). Without a box,
+        "box" switches to the Box tool so the next drag sets the limits; without working angles in the header, "IWA/OWA"
+        falls back to the whole image until a file that has them is shown."""
+        if name not in st.LIMIT_REGIONS:
+            return
+        d = self.display
+        if name == "box" and self.canvas.box() is None:
+            self.a_mode_box.trigger()
+            self.statusBar().showMessage("draw a box: the display limits will come from the pixels inside it", 5000)
+        elif name == "IWA/OWA" and not self.canvas.working:
+            self.statusBar().showMessage("this file's header gives no IWA/OWA (needs FPAMNAME, CFAMNAME and a plate scale): limits from the whole image", 5000)
+        if name != d.limit_region:
+            d.limit_region = name
             self._apply_display()
         else:
             self.sync_display_controls()
@@ -1281,6 +1309,8 @@ class ViewerWindow(ThemedWindow):
             self.cuts.set_cursor(int(round(x)), int(round(y)), force=True)
 
     def _on_box(self, box, pane: ViewPane | None = None) -> None:
+        if (pane or self.pane).display.limit_region == "box" and (pane or self.pane).display.limit_mode != "user":
+            self._apply_display()                            # limits follow the box while it is drawn
         if pane is not None and pane is not self.pane:
             return
         self.stats_panel.show_stats(self.canvas.plane, box)

@@ -59,6 +59,9 @@ list with LRU cache; five themes; xpra remote recipe; 20 offscreen tests.
 - Drawing a box opens the Cuts window on the histogram, which now covers the box while there is one.
 - The Overlay popover's Readout toggle turns the floating cursor readout (folded top row) off and on.
 - The instrument strip keeps its cells at full size and scrolls sideways when the viewer is too narrow.
+- Display popover: a **Region** choice for the limits: the whole image, the pane's box (limits follow the box as it is
+  dragged) or the IWA/OWA annulus/bowtie from the header (`DisplaySettings.limit_region`, `stats.region_values`;
+  `--region` on the command line).
 - An **Overlay** popover (`O`) beside the Display one: toggle buttons for crosshair, star, regions, DQ, the two
   compass roses and 1-based coordinates, plus the DQ colours and Δ reference buttons.
 - The Layer drop-down moved from the toolbar to each pane's bar: every pane picks its own extension.

@@ -99,7 +99,29 @@ class ViewPane(QtWidgets.QFrame):
     def limits(self, display: DisplaySettings) -> tuple[float, float]:
         if self.frame is None or not self.frame.loaded:
             return (0.0, 1.0)
-        return self.frame.limits_at(self.layer, self.slice, display)
+        return self.frame.limits_at(self.layer, self.slice, display, self.limit_region(display))
+
+    _CANVAS = object()          # limit_region: "use the canvas's working dict" (None means "the file has none")
+
+    def limit_region(self, display: DisplaySettings, shape: tuple[int, int] | None = None, working=_CANVAS) -> tuple | None:
+        """The region ``display.limit_region`` asks for, as ``stats.region_values`` takes it, from this pane's box or
+        working-angle overlay; None (the whole plane) when there is none. ``shape`` is the plane the limits are for (a
+        box drawn on a plane of another shape is dropped) and ``working`` the overlay dict when it is not the canvas's yet."""
+        kind = display.limit_region
+        if kind == "box":
+            b = self.canvas.box()
+            if b is None:
+                return None
+            plane = self.canvas.plane
+            if shape is not None and (plane is None or plane.shape != tuple(shape)):
+                return None
+            return ("box", *b)
+        if kind == "IWA/OWA":
+            w = self.canvas.working if working is ViewPane._CANVAS else working
+            if not w:
+                return None
+            return ("annulus", w["cx"], w["cy"], w["iwa"], w["owa"], w.get("bowtie"), bool(w.get("rotated")))
+        return None
 
     def star(self):
         plane = self.canvas.plane
@@ -156,18 +178,19 @@ class ViewPane(QtWidgets.QFrame):
         self.slice = max(0, min(slice_ if slice_ is not None else self.slice, lay.n_slices - 1))
         plane = lay.plane(self.slice)
         display = display or self.canvas.display
-        lo, hi = frame.limits_at(self.layer, self.slice, display)
+        star = cgi.star_location(frame.header, plane.shape)
+        at = (star.x, star.y) if star else ((plane.shape[1] - 1) / 2, (plane.shape[0] - 1) / 2)
+        working = instrument.dark_hole_pixels(frame.header, at)
+        lo, hi = frame.limits_at(self.layer, self.slice, display, self.limit_region(display, plane.shape, working))
         dq = frame.plane_of_at("dq", self.layer, self.slice) if lay.kind != "dq" else None
         self.canvas.set_display(display)
         self.canvas.auto_cmap = cgi.default_cmap(frame.header)
         self.canvas.set_plane(plane, lo, hi, dq, keep_view=keep_view)
         self.canvas.set_slices(lay.slice_axis, lay.slice_labels, lay.n_slices, self.slice)
-        star = cgi.star_location(frame.header, plane.shape)
         self.canvas.set_star((star.x, star.y) if star else None)
-        at = (star.x, star.y) if star else ((plane.shape[1] - 1) / 2, (plane.shape[0] - 1) / 2)
         self.canvas.set_compass(compass.sky_axes(frame.wcs(), *at), compass.detector_axes(lay.header))   # northup's HISTORY line is in the extension header
         self.canvas.set_overlays(regions=cgi.detector_regions(plane.shape))
-        self.canvas.set_working(instrument.dark_hole_pixels(frame.header, at))
+        self.canvas.set_working(working)
         self.caption.setFullText(self.title())
         self.caption.setToolTip(frame.path)
         self._fill_layers(frame)

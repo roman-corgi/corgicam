@@ -23,7 +23,7 @@ layout, the same theme engine as `../corgidrp_gui` and `../corgisim_gui` (a copy
     corgicam/core/fitsio.py     load(path) -> FitsFile(layers: Layer[name, kind sci|err|dq|other, data 2D/3D, slice labels])
     corgicam/core/stretch.py    limits(arr, mode), normalise(arr, lo, hi, stretch, contrast, bias), lut(name), inverse_stretch
     corgicam/core/transform.py  ViewTransform: zoom/centre/rotation/flips; image<->screen; affine for QTransform
-    corgicam/core/stats.py      region_stats, box, row/col cuts, radial_profile, centroid, fmt
+    corgicam/core/stats.py      region_stats, box, annulus_mask, region_values (limits from a box or the IWA/OWA annulus), row/col cuts, radial_profile, centroid, fmt
     corgicam/core/cgi.py        DETECTOR_AREAS, DQ_BITS, FILTERS, facts(), star_location(), separation(), frame_kind()
     corgicam/core/session.py    Frame (lazy file), Session (list, index, DisplaySettings, LRU)
     corgicam/ui/canvas.py       ImageCanvas: paint through the transform, mouse/keys, overlays, box mode
@@ -81,6 +81,10 @@ layout, the same theme engine as `../corgidrp_gui` and `../corgisim_gui` (a copy
 - Menus are File, Frame, View (zoom, orientation, panes, locks, a Panels submenu), Theme, Help. Scale/colour/overlay actions are
   not in any menu: `_build_menus` adds them to the window with `addActions` so their shortcuts work; the Display popover's
   radio groups (`stretch_group` etc.) are built with `_radio_menu(None, ...)`.
+- Display limits can come from a region (`DisplaySettings.limit_region` in `stretch.LIMIT_REGIONS`: image, box, IWA/OWA):
+  `ViewPane.limit_region` turns the pane's box or `canvas.working` into a `stats.region_values` spec, `Frame.limits_at`
+  caches per region (the cache is cleared past 512 entries since a dragged box makes one per step), `present` computes the
+  working angles before the limits, and `_on_box` re-applies the display while a box is dragged. User limits ignore the region.
 - Panels that are folded must stay cheap: `HeaderPanel` and `InstrumentPanel` store the file and refresh on `showEvent`.
 - Overlay colours come from the theme palette: star = action, crosshair/regions = secondary, box/DQ/aperture = warn, fit ellipse = action.
 - The IWA/OWA overlay is `ImageCanvas.working` (from `instrument.dark_hole_pixels(header, star)`, set in `ViewPane.present`),

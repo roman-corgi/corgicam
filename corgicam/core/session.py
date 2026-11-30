@@ -15,7 +15,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 from astropy.io import fits
 
-from . import cgi, fitsio, stretch
+from . import cgi, fitsio, stats, stretch
 
 FITS_SUFFIXES = (".fits", ".fit", ".fts", ".fits.gz", ".fits.fz", ".fz")
 
@@ -44,6 +44,7 @@ def expand_paths(paths: list[str], recursive: bool = False) -> list[str]:
 class DisplaySettings:
     stretch: str = "linear"
     limit_mode: str = "zscale"
+    limit_region: str = "image"      # stretch.LIMIT_REGIONS: the whole plane, the pane's box, or inside the IWA/OWA
     user_lo: float | None = None
     user_hi: float | None = None
     cmap: str = "auto"       # "auto": core.cgi.default_cmap(header) per file (Band 1 blue, Band 4 red)
@@ -155,13 +156,19 @@ class Frame:
         p = other.plane(slice_ if other.n_slices > 1 else 0)
         return p if p.shape == lay.plane(slice_).shape else None
 
-    def limits_at(self, layer: str | None, slice_: int, display: DisplaySettings) -> tuple[float, float]:
+    def limits_at(self, layer: str | None, slice_: int, display: DisplaySettings, region: tuple | None = None) -> tuple[float, float]:
+        """Display limits of a plane; ``region`` (see ``stats.region_values``) restricts the pixels the mode looks at."""
         lay = self.layer_named(layer)
         if lay is None:
             return (0.0, 1.0)
-        key = (lay.name, slice_, display.limit_mode, display.user_lo, display.user_hi)
+        if display.limit_mode == "user":
+            region = None                                   # typed limits do not depend on the pixels
+        key = (lay.name, slice_, display.limit_mode, display.user_lo, display.user_hi, region)
         if key not in self._limits:
-            self._limits[key] = stretch.limits(lay.plane(slice_), display.limit_mode, (display.user_lo, display.user_hi))
+            if len(self._limits) > 512:                     # a dragged box makes one entry per step
+                self._limits.clear()
+            vals = stats.region_values(lay.plane(slice_), region)
+            self._limits[key] = stretch.limits(vals, display.limit_mode, (display.user_lo, display.user_hi))
         return self._limits[key]
 
     @property

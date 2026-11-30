@@ -39,7 +39,7 @@ corgidrp: any environment with astropy, numpy, PySide6 and qtpy can run it, next
     corgicam data/*.fits               # files and/or folders; -r walks folders
     corgicam --help
 
-Options: `--theme`, `--stretch`, `--limits`, `--cmap`, `--layer err|dq`, `--frame N`, `-r`.
+Options: `--theme`, `--stretch`, `--limits`, `--region image|box|IWA/OWA`, `--cmap`, `--layer err|dq`, `--frame N`, `-r`.
 
 ## Use
 

@@ -39,6 +39,39 @@ def circle_mask(shape: tuple[int, int], xc: float, yc: float, r: float) -> np.nd
     return (xx - xc) ** 2 + (yy - yc) ** 2 <= r * r
 
 
+def annulus_mask(shape: tuple[int, int], xc: float, yc: float, r_in: float, r_out: float,
+                 bowtie: float | None = None, rotated: bool = False) -> np.ndarray:
+    """Pixels with r_in <= r <= r_out about (xc, yc); with ``bowtie`` (a full opening angle in degrees) only the two
+    wedges about the x axis, or about the y axis when ``rotated`` (the SPC spectroscopy dark holes)."""
+    ny, nx = shape
+    yy, xx = np.mgrid[0:ny, 0:nx]
+    dx, dy = xx - xc, yy - yc
+    r2 = dx * dx + dy * dy
+    m = (r2 >= r_in * r_in) & (r2 <= r_out * r_out)
+    if bowtie:
+        ang = np.arctan2(dy, dx) - (np.pi / 2 if rotated else 0.0)
+        off = np.abs((ang + np.pi / 2) % np.pi - np.pi / 2)          # angle from the axis, either way, in [0, pi/2]
+        m &= off <= np.radians(bowtie / 2)
+    return m
+
+
+def region_values(arr: np.ndarray, region: tuple | None) -> np.ndarray:
+    """The pixels of ``arr`` inside ``region``, for display limits: ``None`` (the whole plane), ``("box", x0, y0, x1, y1)``
+    or ``("annulus", xc, yc, r_in, r_out, bowtie, rotated)``. A region that holds no finite pixel gives the whole plane."""
+    if region is None:
+        return arr
+    kind = region[0]
+    if kind == "box":
+        sub, _ = box(arr, *region[1:5])
+    elif kind == "annulus":
+        sub = arr[annulus_mask(arr.shape[-2:], *region[1:7])]
+    else:
+        raise ValueError(f"unknown region {kind!r}")
+    if sub.size == 0 or not np.isfinite(sub).any():
+        return arr
+    return sub
+
+
 def row_cut(arr: np.ndarray, y: int) -> np.ndarray:
     y = max(0, min(arr.shape[0] - 1, int(y)))
     return np.asarray(arr[y, :], dtype=float)

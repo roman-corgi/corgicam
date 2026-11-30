@@ -145,3 +145,44 @@ def test_transform_any_angle():
     assert t.rotation == 330.0
     t.rotate(0.1 - 330)
     assert abs(t.rotation - 0.1) < 1e-9
+
+
+def test_limit_regions():
+    from corgicam.core import stats, stretch
+    from corgicam.core.session import DisplaySettings, Frame
+    import tempfile, os
+    from astropy.io import fits
+    yy, xx = np.mgrid[:60, :80]
+    r = np.hypot(xx - 40, yy - 30)
+    img = (r * 10).astype(float)                                   # value = 10 r: limits reveal which pixels were used
+    img[5, 5] = -1000.0                                            # an outlier far from everything
+    m = stats.annulus_mask(img.shape, 40, 30, 3, 9)
+    assert m.sum() > 0 and np.all((r[m] >= 3) & (r[m] <= 9)) and not m[30, 40]
+    mb = stats.annulus_mask(img.shape, 40, 30, 3, 9, bowtie=65.0)
+    assert mb.sum() < m.sum() and mb[30, 47] and not mb[37, 40]    # wedges about x: (47, 30) is in, (40, 37) is out
+    mr = stats.annulus_mask(img.shape, 40, 30, 3, 9, bowtie=65.0, rotated=True)
+    assert mr[37, 40] and not mr[30, 47]
+    assert stats.region_values(img, None) is img
+    sub = stats.region_values(img, ("box", 38, 28, 42, 32))
+    assert sub.shape == (5, 5) and sub.max() == pytest.approx(10 * np.hypot(2, 2))
+    assert stats.region_values(img, ("box", 500, 500, 600, 600)) is img          # nothing inside: the whole plane
+    vals = stats.region_values(img, ("annulus", 40, 30, 3, 9, None, False))
+    assert vals.ndim == 1 and vals.min() >= 30 and vals.max() <= 90
+    assert stretch.limits(vals, "minmax") == (pytest.approx(vals.min()), pytest.approx(vals.max()))
+    with pytest.raises(ValueError):
+        stats.region_values(img, ("blob",))
+    d = tempfile.mkdtemp()
+    path = os.path.join(d, "r.fits")
+    fits.HDUList([fits.PrimaryHDU(), fits.ImageHDU(img.astype(np.float32), name="SCI")]).writeto(path)
+    fr = Frame(path)
+    fr.load()
+    disp = DisplaySettings(limit_mode="minmax")
+    lo, hi = fr.limits_at(None, 0, disp)
+    assert lo == -1000.0
+    lo_b, hi_b = fr.limits_at(None, 0, disp, ("box", 38, 28, 42, 32))
+    assert lo_b == 0.0 and hi_b == pytest.approx(10 * np.hypot(2, 2))
+    lo_a, hi_a = fr.limits_at(None, 0, disp, ("annulus", 40, 30, 3, 9, None, False))
+    assert 29 < lo_a < 31 and 89 < hi_a < 91
+    assert fr.limits_at(None, 0, disp, ("box", 38, 28, 42, 32)) == (lo_b, hi_b)                 # cached per region
+    user = DisplaySettings(limit_mode="user", user_lo=1.0, user_hi=2.0)
+    assert fr.limits_at(None, 0, user, ("box", 38, 28, 42, 32)) == (1.0, 2.0)                   # typed limits ignore the region

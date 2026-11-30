@@ -813,3 +813,54 @@ def test_menus_are_few_and_shortcuts_survive(app, win):
     assert win.a_invert.isChecked() != was
     QtTest.QTest.keyClick(win.canvas, QtCore.Qt.Key.Key_I)
     assert win.stretch_group.checkedAction().data() == win.session.display.stretch
+
+
+def test_limits_from_box_or_working_angles(app, win):
+    from corgicam.core import stats, stretch
+    win.set_pane_count(1)
+    win.show_frame(0)                                                # the sample L2b: HLC12_C2R1, 1F, a star, a plate scale
+    win.set_limit_mode("minmax")
+    app.processEvents()
+    c = win.canvas
+    full = c.limits()
+    assert win.region_combo.currentText() == "image" and win.display.limit_region == "image"
+    # "box" without a box: the Box tool is armed, limits stay those of the image until one is drawn
+    win.region_combo.setCurrentText("box")
+    assert win.display.limit_region == "box" and win.a_mode_box.isChecked() and c.mode == "box" and c.limits() == full
+    c.set_box((20, 20, 40, 40))
+    app.processEvents()
+    sub, _ = stats.box(c.plane, 20, 20, 40, 40)
+    assert c.limits() == pytest.approx(stretch.minmax(sub)) and c.limits() != full
+    assert win.lo_edit.text() == f"{c.limits()[0]:.6g}"
+    c.set_box((22, 22, 30, 30))                                      # the limits follow the box as it is dragged
+    sub, _ = stats.box(c.plane, 22, 22, 30, 30)
+    assert c.limits() == pytest.approx(stretch.minmax(sub))
+    c.set_box(None)
+    assert c.limits() == full
+    # the IWA/OWA annulus from the header's coronagraph
+    win.set_limit_region("IWA/OWA")
+    assert win.region_combo.currentText() == "IWA/OWA"
+    w = c.working
+    region = ("annulus", w["cx"], w["cy"], w["iwa"], w["owa"], w.get("bowtie"), bool(w.get("rotated")))
+    assert win.pane.limit_region(win.display) == region
+    assert c.limits() == pytest.approx(stretch.minmax(stats.region_values(c.plane, region))) and c.limits() != full
+    # a file without working angles falls back to the whole plane; the setting survives a frame change
+    win.show_frame(4)                                                # e_plain.fits: no header to speak of
+    app.processEvents()
+    assert c.working is None and win.display.limit_region == "IWA/OWA" and win.pane.limit_region(win.display) is None
+    assert c.limits() == pytest.approx(stretch.minmax(c.plane))
+    win.show_frame(0)
+    app.processEvents()
+    assert c.limits() != pytest.approx(stretch.minmax(c.plane))
+    # typed limits ignore the region; the scale lock carries the region to other panes
+    win.set_pane_count(2)
+    win.a_lock_scale.setChecked(True)
+    win.set_limit_region("box")
+    assert win.panes[1].display.limit_region == "box"
+    win.lo_edit.setText("1")
+    win.hi_edit.setText("5")
+    win._on_limits_edited()
+    assert c.limits() == (1.0, 5.0)
+    win.set_limit_mode("minmax")
+    win.set_limit_region("image")
+    assert c.limits() == full
