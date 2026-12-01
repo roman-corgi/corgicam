@@ -34,8 +34,9 @@ corgidrp: any environment with astropy, numpy, PySide6 and qtpy can run it, next
 
 ## Install
 
+    git clone git@github.com:roman-corgi/corgicam.git
     conda activate corgidrp            # or any env with astropy, numpy, PySide6, qtpy, jinja2
-    pip install -e /path/to/corgicam
+    pip install -e corgicam
     corgicam data/*.fits               # files and/or folders; -r walks folders
     corgicam --help
 
