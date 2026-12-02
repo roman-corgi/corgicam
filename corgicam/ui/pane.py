@@ -159,6 +159,9 @@ class ViewPane(QtWidgets.QFrame):
     def present(self, frame: Frame | None, layer: str | None = None, slice_: int | None = None,
              display: DisplaySettings | None = None, keep_view: bool = False) -> bool:
         """Show ``frame`` (already loaded) at ``layer``/``slice_`` (defaults: what the pane showed). False if unreadable."""
+        if layer is None:
+            prev = self.layer_obj()
+            layer = (prev.derived or prev.name) if prev is not None else self.layer   # a derived plane carries over by role
         self.frame = frame
         if frame is None or not frame.loaded:
             self.canvas.set_plane(None, 0, 1)
@@ -169,7 +172,7 @@ class ViewPane(QtWidgets.QFrame):
             self.caption.setToolTip(frame.error or "" if frame is not None else "")
             self._fill_layers(None)
             return False
-        lay = frame.layer_named(layer if layer is not None else self.layer)
+        lay = frame.layer_named(layer)
         if lay is None:
             self.canvas.set_plane(None, 0, 1)
             self.canvas.set_slices("", [], 1, 0)

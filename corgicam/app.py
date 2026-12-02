@@ -59,7 +59,7 @@ def parse_args(argv: list[str] | None = None):
     ap.add_argument("--region", choices=stretch.LIMIT_REGIONS, help="pixels the limits are computed from (image, box, IWA/OWA)")
     ap.add_argument("--pairs", action="store_true", help="polarization pairs side by side: an L3 pol file's two beams (and a Stokes cube's planes) in panes")
     ap.add_argument("--cmap", choices=[stretch.AUTO_CMAP, *stretch.COLORMAPS, "theme"], help="initial colour map")
-    ap.add_argument("--layer", choices=["sci", "err", "dq"], help="initial layer")
+    ap.add_argument("--layer", choices=["sci", "err", "dq", "sum", "diff"], help="initial layer (sum / diff: the two beams of a pol file added / subtracted)")
     ap.add_argument("--frame", type=int, default=0, metavar="N", help="start on the N-th file (0-based)")
     return ap.parse_args(argv)
 

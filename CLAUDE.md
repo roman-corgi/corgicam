@@ -20,7 +20,7 @@ layout, the same theme engine as `../corgidrp_gui` and `../corgisim_gui` (a copy
   letters (H header, L files, C crosshair, D DQ, I invert, R reference) like DS9.
 
 ## Layout
-    corgicam/core/fitsio.py     load(path) -> FitsFile(layers: Layer[name, kind sci|err|dq|other, data 2D/3D, slice labels]); Layer.pair_count (2 beams of an L3 pol cube by DPAMNAME, Stokes planes) drives ViewerWindow._sync_pairs, the automatic pair view (a_pairs, Shift+P, --pairs)
+    corgicam/core/fitsio.py     load(path) -> FitsFile(layers: Layer[name, kind sci|err|dq|other, data 2D/3D, slice labels]); Layer.pair_count (2 beams of an L3 pol cube by DPAMNAME, Stokes planes) drives ViewerWindow._sync_pairs, the automatic pair view (a_pairs, Shift+P, --pairs); pol_derived_layers adds the beams' sum/diff as 2D layers (Layer.derived "sum"/"diff", hdu_index -1, companions err/dq) resolved by FitsFile.layer("sum"), carried over files by role
     corgicam/core/stretch.py    limits(arr, mode), normalise(arr, lo, hi, stretch, contrast, bias), lut(name), inverse_stretch
     corgicam/core/transform.py  ViewTransform: zoom/centre/rotation/flips; image<->screen; affine for QTransform
     corgicam/core/stats.py      region_stats, box, annulus_mask, region_values (limits from a box or the IWA/OWA annulus), row/col cuts, radial_profile, centroid, fmt

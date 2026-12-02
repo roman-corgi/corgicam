@@ -151,6 +151,8 @@ class Frame:
             return None
         other = self.file.layer(kind)
         lay = self.layer_named(layer)
+        if lay is not None and kind in lay.companions:      # a derived layer carries its own ERR / DQ
+            return lay.companions[kind]
         if other is None or lay is None:
             return None
         p = other.plane(slice_ if other.n_slices > 1 else 0)

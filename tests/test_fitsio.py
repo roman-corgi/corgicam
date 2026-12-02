@@ -38,6 +38,16 @@ def test_polarization_pairs(pol_dir, sample_dir):
     assert fitsio.load(os.path.join(sample_dir, "c_l4.fits")).sci.pair_count == 0, "KL modes are stepped, not paired"
     assert fitsio.load(os.path.join(sample_dir, "a_l2b.fits")).sci.pair_count == 0
     assert fitsio.slice_info({"DPAMNAME": "POL0"}, 3) == ("slice", ["0", "1", "2"]), "only a 2-slice cube is a pair"
+    # the beams' sum and difference are 2D layers of their own, with ERR in quadrature and DQ as the union
+    assert [l.name for l in f.layers] == ["SCI", "ERR", "DQ", "0°+90°", "0°\u221290°"]
+    tot, dif = f.layer("sum"), f.layer("diff")
+    assert tot is f.layer("0°+90°") and dif.derived == "diff" and tot.kind == "other" and not tot.is_cube
+    a, b = f.sci.data
+    assert np.allclose(tot.data[30:36, 30:36], (a + b)[30:36, 30:36]) and np.allclose(dif.data[30:36, 30:36], (a - b)[30:36, 30:36])
+    assert np.isnan(tot.data[0, 0]) and np.isnan(dif.data[0, 63]), "NaN where either beam is blank"
+    assert np.allclose(tot.companions["err"], np.hypot(f.err.data[0], f.err.data[1])) and tot.companions["dq"].shape == (64, 64)
+    assert [t for t, _h in f.headers()] == ["PRIMARY", "SCI", "ERR", "DQ"], "derived layers have no HDU to browse"
+    assert g.layer("diff").name == "45°\u2212135°"
 
 
 def test_plain_and_broken(sample_dir):

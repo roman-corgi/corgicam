@@ -894,6 +894,28 @@ def test_polarization_pairs_side_by_side(app, win, pol_dir):
     win.set_layer("SCI")
     win.set_slice(1)
     assert [p.slice for p in win.panes] == [1, 0]
+    win.set_slice(0)
+    # the beams' sum / difference: a derived plane stays in its pane while the other keeps its beam
+    win.set_layer("diff")
+    assert win.pane.layer == "45°\u2212135°" and win.panes[1].layer == "SCI" and win.panes[1].slice == 1
+    assert win.readout.texts()["layer"].startswith("45°\u2212135°")
+    win.panes[1].layer_combo.setCurrentText("45°+135°")        # the partner's own drop-down
+    assert win.pane is win.panes[1] and [p.layer for p in win.panes] == ["45°\u2212135°", "45°+135°"]
+    win.step_frame(-1)                                          # the other prism: the same derivations by role
+    app.processEvents()
+    assert all(p.frame is win.session.frames[7] for p in win.panes) and [p.layer for p in win.panes] == ["0°\u221290°", "0°+90°"]
+    win._on_cursor(31, 33, win.panes[1])
+    assert win.readout.texts()["err"] not in ("", "-"), "a derived plane has an ERR of its own"
+    win._on_cursor(-1, -1, win.panes[1])
+    win.set_current_pane(win.panes[0])
+    win.set_layer("SCI")                                        # back to a beam: the partner keeps its sum
+    assert [p.layer for p in win.panes] == ["SCI", "0°+90°"] and win.pane.slice == 0
+    win.set_current_pane(win.panes[1])
+    win.set_layer("SCI")                                        # the partner back on a beam takes the free one
+    assert [(p.layer, p.slice) for p in win.panes] == [("SCI", 0), ("SCI", 1)]
+    win.set_current_pane(win.panes[0])
+    win.step_frame(+1)
+    app.processEvents()
     # a file without a pair closes the partner; coming back opens it again; a Stokes cube opens its planes
     win.show_frame(0)
     app.processEvents()

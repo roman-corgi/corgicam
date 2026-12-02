@@ -32,9 +32,11 @@ class Layer:
     kind: str
     data: np.ndarray
     header: fits.Header
-    hdu_index: int
+    hdu_index: int                          # -1 for a layer computed from others (the pol sum and difference)
     slice_axis: str = ""
     slice_labels: list[str] = field(default_factory=list)
+    derived: str = ""                       # "sum" / "diff": a plane computed from the two beams of a pol cube
+    companions: dict[str, np.ndarray] = field(default_factory=dict)   # the ERR / DQ planes of a derived layer
 
     @property
     def is_cube(self) -> bool:
@@ -82,8 +84,9 @@ class FitsFile:
         return os.path.basename(self.path)
 
     def layer(self, kind_or_name: str) -> Layer | None:
+        """By kind (sci, err, dq), name (SCI, KL_THRU, 0°+90°, …) or derivation (sum, diff)."""
         for lay in self.layers:
-            if lay.kind == kind_or_name or lay.name == kind_or_name:
+            if lay.kind == kind_or_name or lay.name == kind_or_name or (lay.derived and lay.derived == kind_or_name):
                 return lay
         return None
 
@@ -121,7 +124,7 @@ class FitsFile:
         """(title, header) pairs for a header viewer: PRIMARY first, then every layer."""
         out = [("PRIMARY", self.pri_header)]
         for lay in self.layers:
-            if lay.hdu_index == 0:
+            if lay.hdu_index <= 0:          # the primary is listed already; derived layers have no HDU
                 continue
             out.append((lay.name, lay.header))
         return out
@@ -234,7 +237,32 @@ def load(path: str, memmap: bool = False) -> FitsFile:
     for lay in layers[1:]:
         if lay.kind in ("err", "dq") and lay.is_cube and sci.is_cube and lay.n_slices == sci.n_slices:
             lay.slice_axis, lay.slice_labels = sci.slice_axis, list(sci.slice_labels)
-    return FitsFile(path=os.path.abspath(path), pri_header=pri, layers=layers)
+    f = FitsFile(path=os.path.abspath(path), pri_header=pri, layers=layers)
+    f.layers.extend(pol_derived_layers(sci, f.err, f.dq))
+    return f
+
+
+def pol_derived_layers(sci: Layer, err: Layer | None = None, dq: Layer | None = None) -> list[Layer]:
+    """The sum and difference of the two beams of an L3 polarimetry cube, as 2D layers.
+
+    The sum is the total intensity through the prism; the difference (0° − 90° or 45° − 135°) is the polarized
+    intensity along the prism's axis, the raw Q or U before corgidrp's Mueller-matrix step. NaN where either beam
+    is NaN (each beam's cutout has the other side of the detector blanked). The ERR plane adds in quadrature and
+    the DQ flags are the union of both beams'.
+    """
+    if sci.slice_axis != "polarization" or sci.n_slices != 2:
+        return []
+    a, b = sci.data[0], sci.data[1]
+    la, lb = sci.slice_labels
+    out = []
+    for name, data, how in ((f"{la}+{lb}", a + b, "sum"), (f"{la}−{lb}", a - b, "diff")):
+        lay = Layer(name=name, kind="other", data=data, header=sci.header.copy(), hdu_index=-1, derived=how)
+        if err is not None and err.is_cube and err.n_slices == 2 and err.shape2d == sci.shape2d:
+            lay.companions["err"] = np.hypot(err.data[0], err.data[1])
+        if dq is not None and dq.is_cube and dq.n_slices == 2 and dq.shape2d == sci.shape2d:
+            lay.companions["dq"] = dq.data[0] | dq.data[1]
+        out.append(lay)
+    return out
 
 
 def load_many(paths: list[str]) -> tuple[list[FitsFile], list[tuple[str, str]]]:

@@ -304,7 +304,7 @@ class ViewerWindow(ThemedWindow):
     def _on_pairs(self, on: bool) -> None:
         """Switch the pair view on (the current pane's beams open beside it) or off (its partner panes close)."""
         if on:
-            self._sync_pairs(self.pane)
+            self._sync_pairs(self.pane, "file")
         else:
             for p in self._pair_group:
                 if p is not self.pane and p in self.panes:
@@ -312,18 +312,21 @@ class ViewerWindow(ThemedWindow):
             self._pair_group = []
         self._update_pane_chrome()
 
-    def _sync_pairs(self, pane: ViewPane) -> None:
-        """Keep the pair view in step with ``pane`` after it changed file, layer or slice.
+    def _sync_pairs(self, pane: ViewPane, changed: str = "file") -> None:
+        """Keep the pair view in step with ``pane`` after its ``changed`` ("file", "layer" or "slice").
 
-        A pol beam pair or a Stokes cube in ``pane`` gets one bound pane per other slice, showing the same file and
-        layer; a file without pairs closes them again. Panes the user opened on their own are left alone: the group
-        only ever holds ``pane`` and the panes made here.
+        A file whose image is a pol beam pair or a Stokes cube gets one bound pane per other slice. The panes share
+        the file; panes on the cube keep complementary slices and follow a switch between cube layers (SCI, ERR, DQ);
+        a pane on a derived plane (the beams' sum or difference) keeps it. A file without pairs closes the bound
+        panes. Panes the user opened on their own are left alone: the group only ever holds ``pane`` and the panes
+        made here.
         """
         self._pair_group = [p for p in self._pair_group if p in self.panes]
         if not self.a_pairs.isChecked():
             return
-        lay = pane.layer_obj()
-        n = lay.pair_count if lay is not None else 0
+        fr = pane.frame
+        cube = fr.file.sci if fr is not None and fr.loaded and fr.file is not None else None
+        n = cube.pair_count if cube is not None else 0
         if n == 0:
             if pane in self._pair_group:
                 for p in self._pair_group:
@@ -340,8 +343,31 @@ class ViewerWindow(ThemedWindow):
         while len(others) + 1 < n and len(self.panes) < PaneGrid.MAX_PANES:
             others.append(self._new_pane())
             new.append(others[-1])
-        for p, i in zip(others, [i for i in range(n) if i != pane.slice]):
-            self._show_in_pane(p, pane.frame, pane.layer, i, keep_view=p not in new)
+        lay = pane.layer_obj()
+        on_beam = lay is not None and lay.pair_count == n            # this pane shows a slice of the cube
+        if changed == "layer" and on_beam:                           # back from a derived plane: take a beam nobody shows
+            taken = {p.slice for p in others if p.frame is fr and (o := p.layer_obj()) is not None and o.pair_count == n}
+            spare = [i for i in range(n) if i not in taken]
+            if pane.slice in taken and spare:
+                self._show_in_pane(pane, fr, pane.layer, spare[0], keep_view=True)
+        free = [i for i in range(n) if not on_beam or i != pane.slice]
+        for p in others:
+            own = p.layer_obj()
+            if own is not None and p.frame is not fr:
+                own = fr.layer_named(own.derived or own.name)        # the same layer in the new file (a derived one by role)
+            on_cube = own is not None and own.pair_count == n
+            layer = (own.derived or own.name) if own is not None else p.layer
+            if p in new:
+                layer, slice_ = (pane.layer if on_beam else cube.name), free.pop(0)
+            elif on_beam and on_cube and changed == "layer":
+                layer, slice_ = pane.layer, free.pop(0)              # SCI -> ERR: the beams follow
+            elif on_beam and on_cube:
+                slice_ = p.slice if p.slice in free else free[0]
+                free.remove(slice_)
+            else:
+                slice_ = p.slice
+            if p in new or p.frame is not fr or (layer, slice_) != (p.layer, p.slice):
+                self._show_in_pane(p, fr, layer, slice_, keep_view=p not in new)
         self._pair_group = [pane, *others]
         self._update_pane_chrome()
 
@@ -1046,7 +1072,7 @@ class ViewerWindow(ThemedWindow):
             self.session.touch(fr)
         self._show_in_pane(pane, fr, keep_view=self.a_lock.isChecked())
         if pane is self.pane:
-            self._sync_pairs(pane)
+            self._sync_pairs(pane, "file")
             self._sync_current_pane()
 
     def _show_in_pane(self, pane: ViewPane, fr, layer: str | None = None, slice_: int | None = None, keep_view: bool = True) -> bool:
@@ -1107,7 +1133,7 @@ class ViewerWindow(ThemedWindow):
         if pane.frame is None or not pane.frame.loaded:
             return
         self._show_in_pane(pane, pane.frame, kind_or_name, None, keep_view=True)
-        self._sync_pairs(pane)
+        self._sync_pairs(pane, "layer")
         self._sync_current_pane()
 
     def set_slice(self, index: int) -> None:
@@ -1118,7 +1144,7 @@ class ViewerWindow(ThemedWindow):
             return
         index = max(0, min(index, lay.n_slices - 1))
         self._show_in_pane(pane, pane.frame, None, index, keep_view=True)
-        self._sync_pairs(pane)
+        self._sync_pairs(pane, "slice")
         if self.a_lock_slice.isChecked():
             for p in self.panes:
                 other = p.layer_obj()

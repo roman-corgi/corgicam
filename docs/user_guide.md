@@ -22,7 +22,11 @@ step; the pane's bar and the readout's Layer row repeat the slice. Short cubes g
 long ones use the pane's height.
 Slices are KL modes (`KLMODEi`), Stokes I/Q/U/V (`CTYPE3 = STOKES`), wavelengths (`CTYPE3 = WAVE`), the
 two beams of an L3 polarimetry frame (a 2-slice cube with `DPAMNAME` POL0 or POL45: 0°/90° or 45°/135°) or
-plain indices; `.` and `,` step through them. ERR cubes carry the SCI labels; a 2D ERR with several
+plain indices; `.` and `,` step through them. A pol frame also gets two layers computed from its beams, in
+the layer drop-down after DQ: their **sum** (`0°+90°`, the total intensity through the prism) and their
+**difference** (`0°−90°` or `45°−135°`, the polarized intensity along the prism axis: the raw Q or U before
+corgidrp's Mueller-matrix step). They are NaN wherever either beam is blank, carry an ERR added in
+quadrature and the union of the beams' DQ flags, and `--layer sum|diff` opens them from the command line. ERR cubes carry the SCI labels; a 2D ERR with several
 error terms shows them as "term i".
 
 ## Scale and colour
@@ -117,7 +121,9 @@ beams of an L3 pol frame on screen at once without setting panes up per file: wh
 pol file opens a second pane bound to the first, 0° beside 90° (45° beside 135°), a Stokes cube opens a
 pane per plane, and a file without a pair goes back to the one pane. Stepping files, switching the
 layer (SCI, ERR, DQ) and stepping the slice in the first pane carry the bound panes along (stepping the
-slice swaps the beams); panes you add yourself are left alone. The accent box that marks the current
+slice swaps the beams). A pane switched to the beams' sum or difference keeps that plane while the others
+keep their beams, so one pane can show 0°, the other 0°−90°, through a whole sequence; panes you add
+yourself are left alone. The accent box that marks the current
 pane surrounds the whole pair while one of its panes is current. The toggle is remembered with the locks.
 
 **Lock across panes** (View menu) is DS9's lock: *Pan and zoom* keeps panes of the same image size on
