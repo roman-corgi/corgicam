@@ -519,6 +519,9 @@ QComboBox::down-arrow {
 QComboBox::down-arrow:disabled {
     image: url("{{ icons.down_disabled }}");
 }
+QComboBox {
+    combobox-popup: 0;      /* a drop-down list below the box (Fusion's), never the overlay popup with scroller strips */
+}
 QComboBox QAbstractItemView {
     {% if s.border_style == "bevel" %}
     {{ frame("bevel", bg=p.field, width=2) }}

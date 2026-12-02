@@ -45,6 +45,7 @@ class ViewPane(QtWidgets.QFrame):
         self.layer_combo = QtWidgets.QComboBox()
         self.layer_combo.setProperty("role", "pane_layer")
         self.layer_combo.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.layer_combo.setMaxVisibleItems(30)
         self.layer_combo.setToolTip("image extension shown in this pane: SCI, ERR, DQ or an extra image HDU")
         self.layer_combo.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
         self.layer_combo.currentTextChanged.connect(lambda name: name and self.layer_requested.emit(self, name))

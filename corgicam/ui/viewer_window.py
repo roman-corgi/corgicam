@@ -488,6 +488,8 @@ class ViewerWindow(ThemedWindow):
         self.region_combo.currentTextChanged.connect(self.set_limit_region)
         self.cmap_combo = QtWidgets.QComboBox()
         self.cmap_combo.addItems([st.AUTO_CMAP, *st.COLORMAPS, "theme"])
+        for combo in (self.stretch_combo, self.limits_combo, self.region_combo, self.cmap_combo):
+            combo.setMaxVisibleItems(30)             # the whole list at once; the drop-down scrolls only past that
         self.cmap_combo.setToolTip("auto: the blue roman2 for Band 1 files, the soft red roman4 for Band 4")
         self.cmap_combo.currentTextChanged.connect(self.set_cmap)
         self.invert_check = QtWidgets.QCheckBox("Invert")

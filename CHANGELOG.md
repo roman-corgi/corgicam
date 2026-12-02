@@ -8,6 +8,8 @@
 - A pol frame gets two derived layers, the beams' sum (`0°+90°`) and difference (`0°−90°`, `45°−135°`: raw Q / U), with
   ERR in quadrature and the union of the DQ flags; `--layer sum|diff`. In the pair view a pane on a derived plane keeps
   it across files while the others keep their beams.
+- Combo boxes open Fusion's drop-down list below the box (`combobox-popup: 0`) instead of the overlay popup that
+  clipped the pane's layer list behind a scroller strip.
 - Clicking a pane makes its file the current one for stepping and the Files window.
 
 ## 0.1.0 - 2026-11-17
