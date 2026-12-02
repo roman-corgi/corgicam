@@ -248,3 +248,12 @@ def test_star_location_fallbacks():
     l3 = fits.Header({"DATALVL": "L3", "EACQ_COL": -999.0, "EACQ_ROW": 5.0, "CRPIX1": 33.0, "CRPIX2": 34.0})
     assert cgi.star_location(l3, (64, 64)).source == "CRPIX1/2"
     assert cgi.star_location(fits.Header({"EACQ_COL": "bad", "EACQ_ROW": 5.0}), (64, 64)) is None
+    # a pol cutout whose keywords still describe the full frame: the star is nominally at the cutout's centre
+    stale = fits.Header({"DATALVL": "L3", "DPAMNAME": "POL0", "EACQ_COL": 340.0, "EACQ_ROW": 512.0, "CRPIX1": 341.0, "CRPIX2": 513.0})
+    st = cgi.star_location(stale, (344, 344))
+    assert (st.x, st.y, st.source) == (172, 172, "pol cutout centre")
+    assert cgi.star_location(fits.Header({"DATALVL": "L3", "DPAMNAME": "POL45", "STARLOCX": 170.5, "STARLOCY": 171.0}), (344, 344)).source == "STARLOCX/Y"
+    stale["DPAMNAME"] = "IMAGING"                                   # not a pol cutout: the keywords are trusted as they are
+    assert cgi.star_location(stale, (344, 344)).source == "EACQ_COL/ROW"
+    stale["DPAMNAME"], stale["DATALVL"] = "POL0", "L2b"             # before the split the full frame is the image
+    assert cgi.star_location(stale, (1024, 1024)).source == "EACQ_COL/ROW"

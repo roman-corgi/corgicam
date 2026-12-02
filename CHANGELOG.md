@@ -10,6 +10,9 @@
   it across files while the others keep their beams.
 - Combo boxes open Fusion's drop-down list below the box (`combobox-popup: 0`) instead of the overlay popup that
   clipped the pane's layer list behind a scroller strip.
+- Star position for L3 pol cutouts: corgidrp's `split_image_by_polarization_state` leaves the full-frame `EACQ_COL/ROW`,
+  `CRPIX1/2` and `STARLOCX/Y` in place (roman-corgi/corgidrp issues 1105, 1106), so when they point off a pol cutout the
+  star, the IWA/OWA rings, the separation readout and the radial profile use the cutout's centre ("pol cutout centre").
 - Clicking a pane makes its file the current one for stepping and the Files window.
 
 ## 0.1.0 - 2026-11-17

@@ -142,7 +142,24 @@ def platescale_mas(header) -> tuple[float, str]:
 
 def star_location(header, shape: tuple[int, int]) -> StarInfo | None:
     """Where the star is in 0-based pixel coordinates: STARLOCX/Y, else the acquisition position EACQ_COL/ROW
-    (0-based image coordinates like STARLOC, which corgidrp's crop keeps in step; -999 means unset), else CRPIX for L3+."""
+    (0-based image coordinates like STARLOC, which corgidrp's crop keeps in step; -999 means unset), else CRPIX for L3+.
+
+    A polarimetry cutout (L3 and later, DPAMNAME POL0/POL45) whose keywords point off the image gets the cutout's
+    centre instead: corgidrp's split_image_by_polarization_state crops each beam about its nominal centre but leaves
+    the full-frame keywords in place (roman-corgi/corgidrp issues 1105 and 1106), so the star is nominally at the
+    centre of the cutout.
+    """
+    star = _star_from_keywords(header)
+    if star is not None and _pol_cutout(header) and not (0 <= star.x < shape[1] and 0 <= star.y < shape[0]):
+        return StarInfo(shape[1] // 2, shape[0] // 2, "pol cutout centre")
+    return star
+
+
+def _pol_cutout(header) -> bool:
+    return str(header.get("DPAMNAME", "")).strip().upper() in ("POL0", "POL45") and data_level(header) in ("L3", "L4", "TDA")
+
+
+def _star_from_keywords(header) -> StarInfo | None:
     for kx, ky, src in (("STARLOCX", "STARLOCY", "STARLOCX/Y"), ("EACQ_COL", "EACQ_ROW", "EACQ_COL/ROW")):
         x, y = header.get(kx), header.get(ky)
         try:

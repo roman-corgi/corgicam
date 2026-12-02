@@ -140,7 +140,7 @@ for a panel of toggle buttons: Crosshair, Star, Regions, DQ, Sky N/E, Detector X
 plus buttons for the DQ colours window and the Δ reference. There is no Overlay menu: this panel is the one place for the overlays
 (the shortcuts C, D, W, R, O still work without it).
 
-Star marker at `STARLOCX/Y` (else the acquisition position `EACQ_COL/ROW`, else CRPIX for L3+ products), detector regions on full 1200x2200 /
+Star marker at `STARLOCX/Y` (else the acquisition position `EACQ_COL/ROW`, else CRPIX for L3+ products; an L3 pol cutout whose keywords still point off the image, as corgidrp's split step leaves them, uses the cutout's centre and says "pol cutout centre"), detector regions on full 1200x2200 /
 2200x2200 frames (image area, prescan, parallel and serial overscan), crosshair (`C`), and the
 **DQ overlay** (`D`): every flagged pixel painted in the colour of its flag.
 
