@@ -3,7 +3,8 @@
 ## Unreleased
 - Polarization pairs: an L3 pol frame's two slices are labelled by the prism (`DPAMNAME` POL0: 0°/90°, POL45:
   45°/135°), and **Polarization pairs side by side** (Shift+P, `--pairs`) shows them in two bound panes that step
-  files, layers and slices together; Stokes cubes open a pane per plane; other files return to one pane.
+  files, layers and slices together; Stokes cubes open a pane per plane; other files return to one pane. The
+  current-pane box surrounds the whole pair (`PaneGrid.set_group`, a `GroupOutline` over the panes).
 - Clicking a pane makes its file the current one for stepping and the Files window.
 
 ## 0.1.0 - 2026-11-17

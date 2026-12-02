@@ -879,6 +879,9 @@ def test_polarization_pairs_side_by_side(app, win, pol_dir):
     app.processEvents()
     assert len(win.panes) == 2 and win.pane is win.panes[0] and win.panes[1] in win._pair_group
     assert [p.slice for p in win.panes] == [0, 1] and all(p.frame is win.session.frames[7] for p in win.panes)
+    # one accent box around the pair instead of the current pane's own
+    assert win.grid.group == win.panes and win.grid.outline.isVisible() and not win.panes[0].property("current")
+    assert win.grid.outline.geometry() == win.panes[0].geometry().united(win.panes[1].geometry())
     assert "90°" in win.panes[1].caption.fullText() and win.panes[1].layer == "SCI"
     # stepping the file keeps the pair: the other prism's beams
     win.step_frame(+1)
@@ -912,14 +915,17 @@ def test_polarization_pairs_side_by_side(app, win, pol_dir):
     win.step_frame(+1)
     app.processEvents()
     assert len(win.panes) == 3 and own.frame is win.session.frames[0] and [p.slice for p in win.panes[:2]] == [0, 1]
+    assert win.grid.group == win.panes[:2] and not own.property("current")
     win.set_current_pane(own)
+    assert win.grid.group == [] and not win.grid.outline.isVisible() and own.property("current")   # the box follows the current pane
     win.show_frame(1)
     app.processEvents()
     assert len(win.panes) == 3 and own.frame is win.session.frames[1] and win.panes[0].frame is win.session.frames[8]
     win.remove_pane(own)
     # switching the view off closes the partner; the option is remembered with the locks
     win.set_current_pane(win.panes[0])
+    assert win.grid.group == win.panes
     win.a_pairs.setChecked(False)
-    assert len(win.panes) == 1 and win._pair_group == []
+    assert len(win.panes) == 1 and win._pair_group == [] and win.grid.group == [] and not win.grid.outline.isVisible()
     assert ("viewer/pairs", win.a_pairs) in win._lock_settings()
     win.show_frame(0)

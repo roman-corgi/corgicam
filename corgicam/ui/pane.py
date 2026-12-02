@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import math
 
-from qtpy import QtCore, QtWidgets
+from qtpy import QtCore, QtGui, QtWidgets
 
+from .. import theming
 from ..core import cgi, compass, instrument
 from ..core.session import DisplaySettings, Frame
 from .canvas import ImageCanvas
@@ -197,8 +198,29 @@ class ViewPane(QtWidgets.QFrame):
         return True
 
 
+class GroupOutline(QtWidgets.QWidget):
+    """The current-pane box drawn around a group of panes at once (the pair view): a transparent widget over the
+    panes, stroked in the theme's accent, that takes no mouse events."""
+
+    WIDTH = 2
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAttribute(QtCore.Qt.WidgetAttribute.WA_NoSystemBackground)
+        self.hide()
+
+    def paintEvent(self, event):
+        painter = QtGui.QPainter(self)
+        pen = QtGui.QPen(QtGui.QColor(theming.current_theme().palette.action), self.WIDTH)
+        pen.setJoinStyle(QtCore.Qt.PenJoinStyle.MiterJoin)
+        painter.setPen(pen)
+        half = self.WIDTH / 2
+        painter.drawRect(QtCore.QRectF(self.rect()).adjusted(half, half, -half, -half))
+
+
 class PaneGrid(QtWidgets.QWidget):
-    """Tiles the panes: ``mode`` grid (near-square), row or column."""
+    """Tiles the panes: ``mode`` grid (near-square), row or column. ``group`` is a set of panes outlined together."""
 
     MODES = ("grid", "row", "column")
     MAX_PANES = 9
@@ -206,11 +228,40 @@ class PaneGrid(QtWidgets.QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.panes: list[ViewPane] = []
+        self.group: list[ViewPane] = []
         self.mode = "grid"
         self._grid = QtWidgets.QGridLayout(self)
         self._grid.setContentsMargins(0, 0, 0, 0)
         self._grid.setSpacing(4)
         self._used = (0, 0)
+        self.outline = GroupOutline(self)
+
+    def set_group(self, panes: list[ViewPane]) -> None:
+        """Outline ``panes`` (two or more of this grid's panes) as one; an empty list removes the outline."""
+        panes = [p for p in panes if p in self.panes]
+        for p in self.group:
+            p.removeEventFilter(self)
+        self.group = panes if len(panes) > 1 else []
+        for p in self.group:
+            p.installEventFilter(self)
+        self._place_outline()
+
+    def eventFilter(self, obj, event):
+        if obj in self.group and event.type() in (QtCore.QEvent.Type.Move, QtCore.QEvent.Type.Resize, QtCore.QEvent.Type.Show):
+            self._place_outline()
+        return super().eventFilter(obj, event)
+
+    def _place_outline(self) -> None:
+        if not self.group:
+            self.outline.hide()
+            return
+        rect = QtCore.QRect()
+        for p in self.group:
+            rect = rect.united(p.geometry())
+        self.outline.setGeometry(rect)
+        self.outline.raise_()
+        self.outline.show()
+        self.outline.update()
 
     def columns(self, n: int | None = None) -> int:
         n = len(self.panes) if n is None else n
@@ -237,6 +288,8 @@ class PaneGrid(QtWidgets.QWidget):
             self._grid.removeWidget(pane)
             pane.hide()
             pane.setParent(None)
+            if pane in self.group:
+                self.set_group([p for p in self.group if p is not pane])
             self.relayout()
 
     def set_mode(self, mode: str) -> None:
@@ -264,3 +317,4 @@ class PaneGrid(QtWidgets.QWidget):
         for c in range(cols):
             self._grid.setColumnStretch(c, 1)
         self._used = (rows, cols)
+        self._place_outline()

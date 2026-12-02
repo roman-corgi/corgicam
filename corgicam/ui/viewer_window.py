@@ -264,9 +264,7 @@ class ViewerWindow(ThemedWindow):
         self.session.display = pane.display
         if pane.frame in self.session.frames:
             self.session.index = self.session.frames.index(pane.frame)     # stepping and the Files window follow this pane
-        if old is not None:
-            old.set_current(False)
-        pane.set_current(len(self.panes) > 1)
+        self._update_pane_chrome()
         for w in (self.panner, self.magnifier, self.colorbar):
             w.set_canvas(pane.canvas)
         self._sync_current_pane()
@@ -348,9 +346,13 @@ class ViewerWindow(ThemedWindow):
         self._update_pane_chrome()
 
     def _update_pane_chrome(self) -> None:
+        """The accent box marks the current pane, or the whole pair group when the current pane is one of its panes."""
         multi = len(self.panes) > 1
+        group = [p for p in self._pair_group if p in self.panes]
+        boxed = group if len(group) > 1 and self.pane in group else []
+        self.grid.set_group(boxed)
         for p in self.panes:
-            p.set_current(multi and p is self.pane)
+            p.set_current(multi and p is self.pane and not boxed)
             p.set_closable(multi)
         self.a_remove_pane.setEnabled(multi)
         self.a_single_pane.setEnabled(multi)
@@ -368,6 +370,7 @@ class ViewerWindow(ThemedWindow):
             self._show_in_pane(p, fr, lay.name, slice_ if lay.is_cube else 0, keep_view=True)
         self.set_current_pane(self.panes[0])
         self._sync_current_pane()
+        self._update_pane_chrome()
         self.statusBar().showMessage(f"{len(layers)} extensions of {fr.name} side by side", 4000)
 
     def tile_slices(self) -> None:
@@ -386,6 +389,7 @@ class ViewerWindow(ThemedWindow):
             self._show_in_pane(p, fr, lay.name, start + i, keep_view=True)
         self.set_current_pane(self.panes[0])
         self._sync_current_pane()
+        self._update_pane_chrome()
         self.statusBar().showMessage(f"{n} slices of {lay.name} side by side", 4000)
 
     def tile_frames(self, rows: list[int]) -> None:
@@ -403,6 +407,7 @@ class ViewerWindow(ThemedWindow):
         self.set_current_pane(self.panes[0])
         self.session.index = rows[0]
         self._sync_current_pane()
+        self._update_pane_chrome()
         self.statusBar().showMessage(f"{len(rows)} files side by side", 4000)
 
     def open_in_new_pane(self, row: int) -> None:

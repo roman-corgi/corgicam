@@ -117,7 +117,8 @@ beams of an L3 pol frame on screen at once without setting panes up per file: wh
 pol file opens a second pane bound to the first, 0° beside 90° (45° beside 135°), a Stokes cube opens a
 pane per plane, and a file without a pair goes back to the one pane. Stepping files, switching the
 layer (SCI, ERR, DQ) and stepping the slice in the first pane carry the bound panes along (stepping the
-slice swaps the beams); panes you add yourself are left alone. The toggle is remembered with the locks.
+slice swaps the beams); panes you add yourself are left alone. The accent box that marks the current
+pane surrounds the whole pair while one of its panes is current. The toggle is remembered with the locks.
 
 **Lock across panes** (View menu) is DS9's lock: *Pan and zoom* keeps panes of the same image size on
 the same view; *Scale and limits* and *Colour map, invert, contrast and bias* make the display controls

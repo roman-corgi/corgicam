@@ -36,7 +36,7 @@ layout, the same theme engine as `../corgidrp_gui` and `../corgisim_gui` (a copy
     corgicam/ui/header_view.py  HeaderTable, HeaderPanel (HDU drop-down, filter, copy; tables built lazily)
     corgicam/ui/recipe_window.py RecipeWindow: non-modal tool window, a tab per recipe, JSON coloured per token kind from the palette, steps as `step_label` boxes (J)
     corgicam/ui/dq_dialog.py    DQOverlayDialog: non-modal per-bit show/colour/opacity rows (Overlay > DQ overlay colours…)
-    corgicam/ui/pane.py         ViewPane (bar with caption, layer drop-down and ✕, over an ImageCanvas; frame/layer/slice/display of its own) and PaneGrid
+    corgicam/ui/pane.py         ViewPane (bar with caption, layer drop-down and ✕, over an ImageCanvas; frame/layer/slice/display of its own) and PaneGrid (set_group: a GroupOutline over several panes, the current box of the pair view)
     corgicam/ui/instrument_panel.py  OpticalTrainStrip + InstrumentPanel (corgisim_gui's Setup View strip, from the header); ui/glyphs.py paints the elements
     corgicam/ui/widgets/flow.py  FlowLayout (copied from corgidrp_gui): the recipe window's step boxes wrap onto rows
     corgicam/ui/widgets/collapsible.py  CollapsibleSection (bottom sections that fold to their bar)
