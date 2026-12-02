@@ -13,6 +13,7 @@
 - Star position for L3 pol cutouts: corgidrp's `split_image_by_polarization_state` leaves the full-frame `EACQ_COL/ROW`,
   `CRPIX1/2` and `STARLOCX/Y` in place (roman-corgi/corgidrp issues 1105, 1106), so when they point off a pol cutout the
   star, the IWA/OWA rings, the separation readout and the radial profile use the cutout's centre ("pol cutout centre").
+- Thicker star marker and IWA/OWA rings, bolder 12 px ring labels.
 - Clicking a pane makes its file the current one for stepping and the Files window.
 
 ## 0.1.0 - 2026-11-17

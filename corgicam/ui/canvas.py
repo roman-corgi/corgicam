@@ -618,7 +618,7 @@ class ImageCanvas(QtWidgets.QWidget):
         Band 1 map, blue on the red Band 4 map."""
         v = self.view
         color = WORKING_BLUE if w.get("band") == 4 else WORKING_RED
-        pen = self._pen(color, 1.3)
+        pen = self._pen(color, 2.0)
         painter.setPen(pen)
         painter.setBrush(QtCore.Qt.BrushStyle.NoBrush)
         cx, cy, ri, ro = w["cx"], w["cy"], w["iwa"], w["owa"]
@@ -640,7 +640,8 @@ class ImageCanvas(QtWidgets.QWidget):
                     pts.append(QtCore.QPointF(*v.image_to_screen(cx + ri * math.cos(t), cy + ri * math.sin(t))))
                 painter.drawPolygon(QtGui.QPolygonF(pts))
         font = painter.font()
-        font.setPixelSize(10)
+        font.setPixelSize(12)
+        font.setBold(True)
         painter.setFont(font)
         for r, name, lod in ((ri, "IWA", w["iwa_lod"]), (ro, "OWA", w["owa_lod"])):
             sx, sy = v.image_to_screen(cx, cy + r)                     # label at the top of each circle (image +y)
@@ -675,7 +676,7 @@ class ImageCanvas(QtWidgets.QWidget):
                     painter.drawText(QtCore.QPointF(sx + 4, sy - 4), name)
         if self.show_star and self.star is not None:
             sx, sy = v.image_to_screen(*self.star)
-            painter.setPen(self._pen(colors["star"], 1.5))
+            painter.setPen(self._pen(colors["star"], 2.2))
             r = 9
             painter.drawEllipse(QtCore.QPointF(sx, sy), r, r)
             painter.drawLine(QtCore.QPointF(sx - r - 5, sy), QtCore.QPointF(sx - r + 2, sy))
