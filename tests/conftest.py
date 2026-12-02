@@ -63,6 +63,25 @@ def sample_dir(tmp_path_factory):
 
 
 @pytest.fixture(scope="session")
+def pol_dir(tmp_path_factory):
+    """Two L3 polarimetry frames as corgidrp's split_image_by_polarization_state writes them: a 2-slice cube per
+    Wollaston prism (POL0: 0°/90°, POL45: 45°/135°), no CTYPE3, the other beam's half NaN."""
+    d = tmp_path_factory.mktemp("pol")
+    rng = np.random.default_rng(2)
+    yy, xx = np.mgrid[0:64, 0:64]
+    star = 100.0 * np.exp(-((xx - 31.0) ** 2 + (yy - 33.0) ** 2) / 8.0)
+    pri = {"TARGET": "pol star", "VISTYPE": "CGIVST_TDD_OBS"}
+    for name, prism in (("p_pol0_l3.fits", "POL0"), ("q_pol45_l3.fits", "POL45")):
+        beams = np.stack([star + rng.normal(0, 1.0, (64, 64)), 0.6 * star + rng.normal(0, 1.0, (64, 64))])
+        beams[0, :, 40:] = np.nan
+        beams[1, :, :24] = np.nan
+        ext = {"DATALVL": "L3", "BUNIT": "photoelectron", "CFAMNAME": "1F", "LSAMNAME": "NFOV", "FPAMNAME": "HLC12_C2R1",
+               "DPAMNAME": prism, "EXPTIME": 10.0, "STARLOCX": 31.0, "STARLOCY": 33.0, "PLTSCALE": 21.8, "EMGAIN_C": 1.0}
+        _write(d / name, beams, pri, ext, err=np.ones((1, 2, 64, 64)) * 0.5, dq=np.zeros((2, 64, 64), dtype=np.uint16))
+    return str(d)
+
+
+@pytest.fixture(scope="session")
 def app():
     from qtpy import QtCore
     QtCore.QSettings.setDefaultFormat(QtCore.QSettings.Format.IniFormat)

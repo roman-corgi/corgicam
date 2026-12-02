@@ -27,6 +27,19 @@ def test_cubes_and_labels(sample_dir):
     assert s.sci.plane(2)[31, 31] < 0
 
 
+def test_polarization_pairs(pol_dir, sample_dir):
+    """An L3 pol cube is a pair of beams named by the prism; the pair view shows those and the Stokes planes."""
+    f = fitsio.load(os.path.join(pol_dir, "p_pol0_l3.fits"))
+    assert f.sci.slice_axis == "polarization" and f.sci.slice_labels == ["0°", "90°"] and f.sci.pair_count == 2
+    assert f.err.slice_labels == ["0°", "90°"] and f.dq.pair_count == 2
+    g = fitsio.load(os.path.join(pol_dir, "q_pol45_l3.fits"))
+    assert g.sci.slice_labels == ["45°", "135°"]
+    assert fitsio.load(os.path.join(sample_dir, "d_stokes.fits")).sci.pair_count == 3
+    assert fitsio.load(os.path.join(sample_dir, "c_l4.fits")).sci.pair_count == 0, "KL modes are stepped, not paired"
+    assert fitsio.load(os.path.join(sample_dir, "a_l2b.fits")).sci.pair_count == 0
+    assert fitsio.slice_info({"DPAMNAME": "POL0"}, 3) == ("slice", ["0", "1", "2"]), "only a 2-slice cube is a pair"
+
+
 def test_plain_and_broken(sample_dir):
     f = fitsio.load(os.path.join(sample_dir, "e_plain.fits"))
     assert f.sci.name == "SCI" and f.sci.hdu_index == 0 and f.sci.data.shape == (40, 50)

@@ -78,6 +78,7 @@ class ViewerWindow(ThemedWindow):
         self._cursor_pane: ViewPane | None = None
         self._readout_pane: ViewPane | None = None
         self._syncing_view = False
+        self._pair_group: list[ViewPane] = []        # the panes of the automatic pair view, the current file's beams / Stokes planes
         self._blink = QtCore.QTimer(self)
         self._blink.setInterval(500)
         self._blink.timeout.connect(lambda: self.step_frame(+1))
@@ -261,6 +262,8 @@ class ViewerWindow(ThemedWindow):
             return
         old, self.pane = self.pane, pane
         self.session.display = pane.display
+        if pane.frame in self.session.frames:
+            self.session.index = self.session.frames.index(pane.frame)     # stepping and the Files window follow this pane
         if old is not None:
             old.set_current(False)
         pane.set_current(len(self.panes) > 1)
@@ -299,6 +302,51 @@ class ViewerWindow(ThemedWindow):
         while len(self.panes) < n:
             self.add_pane()
 
+    # ------------------------------------------------------------------ the automatic pair view
+    def _on_pairs(self, on: bool) -> None:
+        """Switch the pair view on (the current pane's beams open beside it) or off (its partner panes close)."""
+        if on:
+            self._sync_pairs(self.pane)
+        else:
+            for p in self._pair_group:
+                if p is not self.pane and p in self.panes:
+                    self.remove_pane(p)
+            self._pair_group = []
+        self._update_pane_chrome()
+
+    def _sync_pairs(self, pane: ViewPane) -> None:
+        """Keep the pair view in step with ``pane`` after it changed file, layer or slice.
+
+        A pol beam pair or a Stokes cube in ``pane`` gets one bound pane per other slice, showing the same file and
+        layer; a file without pairs closes them again. Panes the user opened on their own are left alone: the group
+        only ever holds ``pane`` and the panes made here.
+        """
+        self._pair_group = [p for p in self._pair_group if p in self.panes]
+        if not self.a_pairs.isChecked():
+            return
+        lay = pane.layer_obj()
+        n = lay.pair_count if lay is not None else 0
+        if n == 0:
+            if pane in self._pair_group:
+                for p in self._pair_group:
+                    if p is not pane:
+                        self.remove_pane(p)
+                self._pair_group = []
+            return
+        if self._pair_group and pane not in self._pair_group:
+            return                                   # a pane of the user's own; the group keeps its file
+        others = [p for p in self._pair_group if p is not pane]
+        while len(others) + 1 > n:
+            self.remove_pane(others.pop())
+        new: list[ViewPane] = []
+        while len(others) + 1 < n and len(self.panes) < PaneGrid.MAX_PANES:
+            others.append(self._new_pane())
+            new.append(others[-1])
+        for p, i in zip(others, [i for i in range(n) if i != pane.slice]):
+            self._show_in_pane(p, pane.frame, pane.layer, i, keep_view=p not in new)
+        self._pair_group = [pane, *others]
+        self._update_pane_chrome()
+
     def _update_pane_chrome(self) -> None:
         multi = len(self.panes) > 1
         for p in self.panes:
@@ -314,6 +362,7 @@ class ViewerWindow(ThemedWindow):
             return
         layers = fr.file.layers[:PaneGrid.MAX_PANES]
         slice_ = self.pane.slice
+        self._pair_group = []                 # an explicit tiling replaces the pair view's panes
         self.set_pane_count(len(layers))
         for p, lay in zip(self.panes, layers):
             self._show_in_pane(p, fr, lay.name, slice_ if lay.is_cube else 0, keep_view=True)
@@ -331,6 +380,7 @@ class ViewerWindow(ThemedWindow):
         n = min(lay.n_slices, PaneGrid.MAX_PANES)
         start = pane.slice if pane.slice + n <= lay.n_slices else max(0, lay.n_slices - n)
         fr = pane.frame
+        self._pair_group = []                 # an explicit tiling replaces the pair view's panes
         self.set_pane_count(n)
         for i, p in enumerate(self.panes):
             self._show_in_pane(p, fr, lay.name, start + i, keep_view=True)
@@ -344,6 +394,7 @@ class ViewerWindow(ThemedWindow):
         if not rows:
             return
         layer, slice_ = self.pane.layer, self.pane.slice
+        self._pair_group = []                 # an explicit tiling replaces the pair view's panes
         self.set_pane_count(len(rows))
         for p, r in zip(self.panes, rows):
             fr = self.session.frames[r]
@@ -604,6 +655,9 @@ class ViewerWindow(ThemedWindow):
                                        tip="one pane per slice of the current cube, up to 9")
         self.a_tile_files = self._act("Files side by side", lambda: self.tile_frames(self.frame_list.selected_rows() or self.frame_list.visible_rows()),
                                       tip="one pane per file selected in the Files window (all listed files when none is selected), up to 9")
+        self.a_pairs = self._act("Polarization pairs side by side", self._on_pairs, "Shift+P", checkable=True, checked=False,
+                                 tip="an L3 pol file shows its two beams (0°/90° or 45°/135°) in two panes, a Stokes cube its planes, "
+                                     "stepping files keeps them together; other files go back to one pane")
         self.tile_group = QtGui.QActionGroup(self)
         self.tile_group.setExclusive(True)
         for mode, text in (("grid", "Tile as a grid"), ("row", "Tile in a row"), ("column", "Tile in a column")):
@@ -694,6 +748,8 @@ class ViewerWindow(ThemedWindow):
         v.addSeparator()
         for a in (self.a_tile_ext, self.a_tile_slices, self.a_tile_files):
             v.addAction(a)
+        v.addSeparator()
+        v.addAction(self.a_pairs)
         v.addSeparator()
         for a in self.tile_group.actions():
             v.addAction(a)
@@ -802,7 +858,8 @@ class ViewerWindow(ThemedWindow):
 
     def _lock_settings(self):
         return (("viewer/lock_view", self.a_lock_view), ("viewer/lock_scale", self.a_lock_scale), ("viewer/lock_color", self.a_lock_color),
-                ("viewer/lock_slice", self.a_lock_slice), ("viewer/lock_step", self.a_lock_step), ("viewer/lock_cursor", self.a_lock_cursor))
+                ("viewer/lock_slice", self.a_lock_slice), ("viewer/lock_step", self.a_lock_step), ("viewer/lock_cursor", self.a_lock_cursor),
+                ("viewer/pairs", self.a_pairs))
 
     def closeEvent(self, event):
         s = self._settings()
@@ -984,6 +1041,7 @@ class ViewerWindow(ThemedWindow):
             self.session.touch(fr)
         self._show_in_pane(pane, fr, keep_view=self.a_lock.isChecked())
         if pane is self.pane:
+            self._sync_pairs(pane)
             self._sync_current_pane()
 
     def _show_in_pane(self, pane: ViewPane, fr, layer: str | None = None, slice_: int | None = None, keep_view: bool = True) -> bool:
@@ -1044,6 +1102,7 @@ class ViewerWindow(ThemedWindow):
         if pane.frame is None or not pane.frame.loaded:
             return
         self._show_in_pane(pane, pane.frame, kind_or_name, None, keep_view=True)
+        self._sync_pairs(pane)
         self._sync_current_pane()
 
     def set_slice(self, index: int) -> None:
@@ -1054,10 +1113,11 @@ class ViewerWindow(ThemedWindow):
             return
         index = max(0, min(index, lay.n_slices - 1))
         self._show_in_pane(pane, pane.frame, None, index, keep_view=True)
+        self._sync_pairs(pane)
         if self.a_lock_slice.isChecked():
             for p in self.panes:
                 other = p.layer_obj()
-                if p is not pane and other is not None and other.is_cube:
+                if p is not pane and p not in self._pair_group and other is not None and other.is_cube:
                     self._show_in_pane(p, p.frame, None, min(index, other.n_slices - 1), keep_view=True)
         self._sync_current_pane()
 

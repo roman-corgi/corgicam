@@ -864,3 +864,62 @@ def test_limits_from_box_or_working_angles(app, win):
     win.set_limit_mode("minmax")
     win.set_limit_region("image")
     assert c.limits() == full
+
+
+def test_polarization_pairs_side_by_side(app, win, pol_dir):
+    """The pair view: an L3 pol file's beams in two panes that step together; other files fall back to one pane."""
+    import os
+    win.open_paths([os.path.join(pol_dir, "p_pol0_l3.fits"), os.path.join(pol_dir, "q_pol45_l3.fits")])
+    app.processEvents()
+    assert len(win.session.frames) == 9 and len(win.panes) == 1
+    win.show_frame(7)
+    app.processEvents()
+    assert win.pane.layer_obj().pair_count == 2 and win.canvas.slicer.label(1) == "90°" and len(win.panes) == 1
+    win.a_pairs.setChecked(True)
+    app.processEvents()
+    assert len(win.panes) == 2 and win.pane is win.panes[0] and win.panes[1] in win._pair_group
+    assert [p.slice for p in win.panes] == [0, 1] and all(p.frame is win.session.frames[7] for p in win.panes)
+    assert "90°" in win.panes[1].caption.fullText() and win.panes[1].layer == "SCI"
+    # stepping the file keeps the pair: the other prism's beams
+    win.step_frame(+1)
+    app.processEvents()
+    assert len(win.panes) == 2 and [p.slice for p in win.panes] == [0, 1]
+    assert all(p.frame is win.session.frames[8] for p in win.panes) and "135°" in win.panes[1].caption.fullText()
+    # the layer follows too, the slice swaps the beams
+    win.set_layer("ERR")
+    assert [p.layer for p in win.panes] == ["ERR", "ERR"]
+    win.set_layer("SCI")
+    win.set_slice(1)
+    assert [p.slice for p in win.panes] == [1, 0]
+    # a file without a pair closes the partner; coming back opens it again; a Stokes cube opens its planes
+    win.show_frame(0)
+    app.processEvents()
+    assert len(win.panes) == 1 and win._pair_group == []
+    win.show_frame(7)
+    app.processEvents()
+    assert len(win.panes) == 2 and [p.slice for p in win.panes] == [0, 1]
+    win.show_frame(3)                                      # d_stokes: I, Q, U
+    app.processEvents()
+    assert len(win.panes) == 3 and [p.slice for p in win.panes] == [0, 1, 2] and "· U" in win.panes[2].caption.fullText()
+    win.show_frame(2)                                      # KL modes are not paired
+    app.processEvents()
+    assert len(win.panes) == 1
+    # a pane of the user's own is left alone: the pair view only ever drives the panes it made
+    win.show_frame(7)
+    own = win.add_pane()
+    win.show_frame(0, pane=own)
+    win.set_current_pane(win.panes[0])
+    win.step_frame(+1)
+    app.processEvents()
+    assert len(win.panes) == 3 and own.frame is win.session.frames[0] and [p.slice for p in win.panes[:2]] == [0, 1]
+    win.set_current_pane(own)
+    win.show_frame(1)
+    app.processEvents()
+    assert len(win.panes) == 3 and own.frame is win.session.frames[1] and win.panes[0].frame is win.session.frames[8]
+    win.remove_pane(own)
+    # switching the view off closes the partner; the option is remembered with the locks
+    win.set_current_pane(win.panes[0])
+    win.a_pairs.setChecked(False)
+    assert len(win.panes) == 1 and win._pair_group == []
+    assert ("viewer/pairs", win.a_pairs) in win._lock_settings()
+    win.show_frame(0)

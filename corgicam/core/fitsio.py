@@ -18,6 +18,10 @@ from astropy.io import fits
 
 KINDS = ("sci", "err", "dq", "other")
 STOKES_LABELS = ("I", "Q", "U", "V")
+#: the two beams of an L3 polarimetry cube (corgidrp's split_image_by_polarization_state), by Wollaston prism
+POL_PAIR_LABELS = {"POL0": ("0°", "90°"), "POL45": ("45°", "135°")}
+#: slice axes whose slices are looked at together (the automatic pair view): the two beams, the Stokes planes
+PAIR_AXES = ("polarization", "Stokes")
 
 
 @dataclass
@@ -53,6 +57,12 @@ class Layer:
         if 0 <= index < len(self.slice_labels):
             return self.slice_labels[index]
         return str(index)
+
+    @property
+    def pair_count(self) -> int:
+        """How many slices belong together on screen: 2 for the beams of a polarization cube, up to 4 for a Stokes
+        cube, 0 for anything else (KL modes and wavelengths are stepped through, not shown at once)."""
+        return self.n_slices if self.is_cube and self.slice_axis in PAIR_AXES and 2 <= self.n_slices <= 4 else 0
 
     def describe(self) -> str:
         shape = "x".join(str(s) for s in self.data.shape[::-1])
@@ -178,6 +188,9 @@ def slice_info(hdr: fits.Header, n: int, kind: str = "sci") -> tuple[str, list[s
         labels = _wavelength_labels(hdr, n)
         if labels:
             return ("wavelength", labels)
+    dpam = str(hdr.get("DPAMNAME", "")).strip().upper()
+    if n == 2 and not ctype3 and dpam in POL_PAIR_LABELS:      # an L3 pol frame: nothing names the axis but the prism
+        return ("polarization", list(POL_PAIR_LABELS[dpam]))
     if kind == "err":
         return ("error term", [f"term {i}" for i in range(n)])
     return ("slice", [str(i) for i in range(n)])

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+- Polarization pairs: an L3 pol frame's two slices are labelled by the prism (`DPAMNAME` POL0: 0°/90°, POL45:
+  45°/135°), and **Polarization pairs side by side** (Shift+P, `--pairs`) shows them in two bound panes that step
+  files, layers and slices together; Stokes cubes open a pane per plane; other files return to one pane.
+- Clicking a pane makes its file the current one for stepping and the Files window.
+
 ## 0.1.0 - 2026-11-17
 First prototype: corgidrp-aware FITS loading (SCI/ERR/DQ/extra layers, KL/Stokes/wavelength cubes),
 DS9-style scaling, colour maps, contrast/bias, zoom/pan/rotate/flip, panner, magnifier, colour bar,

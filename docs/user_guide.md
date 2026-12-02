@@ -20,7 +20,8 @@ axis name on top, a tick per slice, a knob at the current slice with its label b
 the position ("2/3") at the bottom. Drag the knob or click a tick to pick a slice, scroll over it to
 step; the pane's bar and the readout's Layer row repeat the slice. Short cubes get a short slider,
 long ones use the pane's height.
-Slices are KL modes (`KLMODEi`), Stokes I/Q/U/V (`CTYPE3 = STOKES`), wavelengths (`CTYPE3 = WAVE`) or
+Slices are KL modes (`KLMODEi`), Stokes I/Q/U/V (`CTYPE3 = STOKES`), wavelengths (`CTYPE3 = WAVE`), the
+two beams of an L3 polarimetry frame (a 2-slice cube with `DPAMNAME` POL0 or POL45: 0°/90° or 45°/135°) or
 plain indices; `.` and `,` step through them. ERR cubes carry the SCI labels; a 2D ERR with several
 error terms shows them as "term i".
 
@@ -110,6 +111,13 @@ extensions of the current file; **Cube slices side by side** (Shift+E) shows up 
 the current cube, from the current slice on; **Files side by side** shows the files selected in the
 Files window (its right-click menu has it too; all listed files when none is selected). Tile as a
 grid, in a row or in a column.
+
+**Polarization pairs side by side** (Shift+P, View menu; `--pairs` on the command line) keeps the two
+beams of an L3 pol frame on screen at once without setting panes up per file: when it is on, showing a
+pol file opens a second pane bound to the first, 0° beside 90° (45° beside 135°), a Stokes cube opens a
+pane per plane, and a file without a pair goes back to the one pane. Stepping files, switching the
+layer (SCI, ERR, DQ) and stepping the slice in the first pane carry the bound panes along (stepping the
+slice swaps the beams); panes you add yourself are left alone. The toggle is remembered with the locks.
 
 **Lock across panes** (View menu) is DS9's lock: *Pan and zoom* keeps panes of the same image size on
 the same view; *Scale and limits* and *Colour map, invert, contrast and bias* make the display controls
