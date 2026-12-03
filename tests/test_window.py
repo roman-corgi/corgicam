@@ -645,6 +645,21 @@ def test_recipe_window(app, win, tmp_path):
     assert v.step_labels[0].property("step") == "done" and "n = 1" in v.step_labels[0].toolTip()
     assert v.jump_to_step(1) and v.text.textCursor().selectedText() == '"name": "save"'
     assert not v.jump_to_step(5)
+    # a clicked step goes to the top of the JSON view (its opening brace), not just into view
+    from corgicam.core import recipes as rc
+    from corgicam.ui.recipe_window import RecipeView
+    import json
+    long = {"name": "long", "steps": [{"name": f"step_{i:02d}", "keywords": {"a": i, "b": [1, 2, 3]}} for i in range(40)]}
+    lv = RecipeView(rc.Recipe("RECIPE", "SCI", json.dumps(long), long))
+    lv.resize(500, 300)
+    lv.show()
+    app.processEvents()
+    assert lv.jump_to_step(20) and lv.text.textCursor().selectedText() == '"name": "step_20"'
+    bar = lv.text.verticalScrollBar()
+    top = lv.step_top(lv.text.textCursor().block())
+    assert top > 0 and bar.value() == int(top) and lv.text.textCursor().block().previous().text().strip() == "{"
+    assert lv.jump_to_step(39) and bar.value() == int(lv.step_top(lv.text.textCursor().block())) > top
+    lv.close()
     html = v.text.toHtml()
     pal = theming.current_theme().palette
     assert pal.primary.lower() in html.lower() and pal.ok.lower() in html.lower()          # keys and strings are coloured

@@ -103,7 +103,8 @@ class RecipeView(QtWidgets.QWidget):
         return super().eventFilter(obj, event)
 
     def jump_to_step(self, index: int) -> bool:
-        """Scroll the JSON to the ``index``-th step's name and select it (True when found)."""
+        """Select the ``index``-th step's name in the JSON and scroll so the step (its opening brace) sits at the top
+        of the view, as far as the document allows (True when found)."""
         names = self.recipe.step_names()
         if not self.recipe.ok or index >= len(names):
             return False
@@ -116,9 +117,16 @@ class RecipeView(QtWidgets.QWidget):
             if not found:
                 break
         if found:
-            self.text.ensureCursorVisible()
+            self.text.verticalScrollBar().setValue(int(self.step_top(self.text.textCursor().block())))
             self.text.setFocus()
         return found
+
+    def step_top(self, block: QtGui.QTextBlock) -> float:
+        """The document y of the step that ``block`` (its "name" line) belongs to: the line above when that is its brace."""
+        prev = block.previous()
+        if prev.isValid() and prev.text().strip() == "{":
+            block = prev
+        return self.text.document().documentLayout().blockBoundingRect(block).top()
 
     def plain_text(self) -> str:
         return rc.text(self.recipe.data) if self.recipe.ok else self.recipe.raw

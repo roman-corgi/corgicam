@@ -16,6 +16,7 @@
 - Thicker star marker and IWA/OWA rings, bolder 12 px ring labels.
 - Files window: **Group by** visit ID (`VISITID`), target, level or the `SATSPOTS` flag folds the list under headers (remembered);
   headers drag up and down, and file stepping follows the list as shown (filtered, grouped, as dragged).
+- Recipe window: clicking a step scrolls the JSON so that step starts at the top of the view.
 - Clicking a pane makes its file the current one for stepping and the Files window.
 
 ## 0.1.0 - 2026-11-17

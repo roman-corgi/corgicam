@@ -90,7 +90,7 @@ header in a window of its own (it does not snap). corgidrp's walker stores the r
 the `RECIPE` keyword of the image extension, and a chain of recipes as `RECIPE`, `RECIPE2`, ... with
 `NRECIPES`; the window shows one tab per recipe (oldest first) with the recipe's name, step and input
 counts and its steps as a row of boxes (as in corgidrp_gui's status console; hover one for its keywords,
-click it to jump to it in the JSON) over the pretty-printed JSON, coloured by kind: keys in the theme's
+click it to jump to it in the JSON: the step scrolls to the top of the view with its name selected) over the pretty-printed JSON, coloured by kind: keys in the theme's
 primary colour, strings green, numbers amber, true/false/null in the action colour. Copy JSON puts the shown
 recipe on the clipboard, Save as… writes it to a .json file (ready to feed back to corgidrp). The window
 follows the current frame while it is open; a mock placeholder ("Mock") is shown as text.
