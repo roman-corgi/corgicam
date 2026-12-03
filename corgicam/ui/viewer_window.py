@@ -380,6 +380,7 @@ class ViewerWindow(ThemedWindow):
         for p in self.panes:
             p.set_current(multi and p is self.pane and not boxed)
             p.set_closable(multi)
+            p.canvas.slicer.set_suppressed(len(group) > 1 and p in group)   # the beams are side by side: no slider to swap them
         self.a_remove_pane.setEnabled(multi)
         self.a_single_pane.setEnabled(multi)
 

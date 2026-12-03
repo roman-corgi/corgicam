@@ -127,7 +127,8 @@ layer (SCI, ERR, DQ) and stepping the slice in the first pane carry the bound pa
 slice swaps the beams). A pane switched to the beams' sum or difference keeps that plane while the others
 keep their beams, so one pane can show 0°, the other 0°−90°, through a whole sequence; panes you add
 yourself are left alone. The accent box that marks the current
-pane surrounds the whole pair while one of its panes is current. The toggle is remembered with the locks.
+pane surrounds the whole pair while one of its panes is current, and the panes lose their slice slider (the
+beams are already side by side; `.` and `,` still swap them). The toggle is remembered with the locks.
 
 **Lock across panes** (View menu) is DS9's lock: *Pan and zoom* keeps panes of the same image size on
 the same view; *Scale and limits* and *Colour map, invert, contrast and bias* make the display controls

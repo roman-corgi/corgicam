@@ -123,6 +123,7 @@ class SliceSlider(QtWidgets.QWidget):
         self.axis = ""
         self.labels: list[str] = []
         self.index = 0
+        self.suppressed = False                   # the pair view: the slices are side by side, no slider
         self.n = 1
         self._hover: int | None = None
         self._dragging = False
@@ -134,9 +135,15 @@ class SliceSlider(QtWidgets.QWidget):
         self.axis, self.labels, self.n = axis or "slice", list(labels), max(1, int(n))
         self.index = max(0, min(int(index), self.n - 1))
         self._hover = None
-        self.setVisible(self.n > 1)
+        self.setVisible(self.n > 1 and not self.suppressed)
         self.relayout()
         self.update()
+
+    def set_suppressed(self, on: bool) -> None:
+        """Hide the slider whatever the axis (the pair view shows every slice in a pane of its own)."""
+        if on != self.suppressed:
+            self.suppressed = bool(on)
+            self.setVisible(self.n > 1 and not self.suppressed)
 
     def set_index(self, index: int) -> None:
         index = max(0, min(int(index), self.n - 1))

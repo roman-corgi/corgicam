@@ -17,6 +17,7 @@
 - Files window: **Group by** visit ID (`VISITID`), target, level or the `SATSPOTS` flag folds the list under headers (remembered);
   headers drag up and down, and file stepping follows the list as shown (filtered, grouped, as dragged).
 - Recipe window: clicking a step scrolls the JSON so that step starts at the top of the view.
+- Pair view: the bound panes hide their slice slider (the slices are side by side).
 - Fit mode: the Fit button opens the Cuts window in a Gaussian-fit view that shows the data cutout beside the fitted
   model (same grid, colour map, stretch and limits; `gaussfit.cutouts`) instead of a plot; Pan or Box clears the circle
   and the fit overlay and restores the cut.

@@ -917,8 +917,9 @@ def test_polarization_pairs_side_by_side(app, win, pol_dir):
     app.processEvents()
     assert len(win.panes) == 2 and win.pane is win.panes[0] and win.panes[1] in win._pair_group
     assert [p.slice for p in win.panes] == [0, 1] and all(p.frame is win.session.frames[7] for p in win.panes)
-    # one accent box around the pair instead of the current pane's own
+    # one accent box around the pair instead of the current pane's own; no slice slider, the beams are side by side
     assert win.grid.group == win.panes and win.grid.outline.isVisible() and not win.panes[0].property("current")
+    assert all(p.canvas.slicer.isHidden() and p.canvas.slicer.suppressed for p in win.panes)
     assert win.grid.outline.geometry() == win.panes[0].geometry().united(win.panes[1].geometry())
     assert "90°" in win.panes[1].caption.fullText() and win.panes[1].layer == "SCI"
     # stepping the file keeps the pair: the other prism's beams
@@ -987,6 +988,7 @@ def test_polarization_pairs_side_by_side(app, win, pol_dir):
     assert win.grid.group == win.panes
     win.a_pairs.setChecked(False)
     assert len(win.panes) == 1 and win._pair_group == [] and win.grid.group == [] and not win.grid.outline.isVisible()
+    assert not win.pane.canvas.slicer.isHidden() and win.pane.canvas.slicer.n == 2, "the slider is back once the pane stands alone"
     assert ("viewer/pairs", win.a_pairs) in win._lock_settings()
     win.show_frame(0)
 
