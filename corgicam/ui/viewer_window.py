@@ -676,7 +676,7 @@ class ViewerWindow(ThemedWindow):
         grp.setExclusive(True)
         for a in (self.a_mode_pan, self.a_mode_box, self.a_mode_fit):
             grp.addAction(a)
-        grp.triggered.connect(lambda a: self._each_canvas(lambda c: c.set_mode({self.a_mode_box: "box", self.a_mode_fit: "fit"}.get(a, "pan"))))
+        grp.triggered.connect(self._on_mode)
         # panes and locks (View menu)
         self.a_add_pane = self._act("Add pane", self.add_pane, "Ctrl+N",
                                     tip="another pane of the current file: pick its extension in the pane's drop-down, or its slice, or another file")
@@ -1222,6 +1222,8 @@ class ViewerWindow(ThemedWindow):
         lo, hi = pane.limits(pane.display)
         self._show_limit_values(lo, hi)
         self.cuts.set_plane(pane.canvas.plane, pane.star(), (lo, hi))
+        if pane.canvas.fit_result is not None:
+            self._refit()                                    # the tiles follow the colour map and stretch
         self.colorbar.update()
         self.panner.update()
 
@@ -1419,6 +1421,23 @@ class ViewerWindow(ThemedWindow):
             self.cuts.mode.setCurrentText("histogram")      # drawing a box opens the window on the box's histogram
             self.a_cuts.setChecked(True)
 
+    def _on_mode(self, action) -> None:
+        """Pan, Box or Fit for every canvas; Fit also opens the Cuts window in its Gaussian-fit view (the data cutout
+        beside the model), and leaving Fit clears every pane's circle and fit and puts the window back on the cut
+        it showed before."""
+        mode = {self.a_mode_box: "box", self.a_mode_fit: "fit"}.get(action, "pan")
+        self._each_canvas(lambda c: c.set_mode(mode))
+        if mode != "fit":
+            self._each_canvas(lambda c: c.aperture() is not None and c.set_aperture(None))   # emits: the fit view and block clear
+        if mode == "fit":
+            if self.cuts.mode.currentText() != "Gaussian fit":
+                self._cuts_mode_before = self.cuts.mode.currentText()
+                self.cuts.mode.setCurrentText("Gaussian fit")
+            if not self.dock_cuts.isVisible():
+                self.a_cuts.setChecked(True)
+        elif self.cuts.mode.currentText() == "Gaussian fit":
+            self.cuts.mode.setCurrentText(getattr(self, "_cuts_mode_before", "row cut"))
+
     def _on_aperture(self, ap, pane: ViewPane | None = None) -> None:
         """Fit mode: a circle was drawn (or cleared) on ``pane``; fit a Gaussian inside it and show the result."""
         if pane is not None and pane is not self.pane:
@@ -1433,11 +1452,14 @@ class ViewerWindow(ThemedWindow):
         ap, plane = c.aperture(), c.plane
         if ap is None or plane is None:
             c.set_fit(None)
+            self.cuts.set_fit(None, None, (0, 0), None, None, "linear")
             self.fit_section.setVisible(False)
             self.stats_section.setVisible(True)
             return
         res = gaussfit.fit_aperture(plane, *ap)
         c.set_fit(res)
+        data, mdl, x0, y0 = gaussfit.cutouts(plane, res)
+        self.cuts.set_fit(data, mdl, (x0, y0), res, c.lut(), c.display.stretch)
         self.fit_panel.show_fit(res, self.pane.star(), self.pane.frame.header if self.pane.frame is not None else None)
         self.stats_section.setVisible(False)
         self.fit_section.setVisible(True)

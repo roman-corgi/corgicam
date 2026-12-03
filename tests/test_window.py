@@ -722,8 +722,12 @@ def test_fit_mode_gaussian(app, win, tmp_path):
     win.show_frame(len(win.session.frames) - 1)
     win.set_pane_count(1)
     app.processEvents()
+    before = win.cuts.mode.currentText()
     win.a_mode_fit.trigger()
-    assert win.canvas.mode == "fit" and not win.dock_cuts.isVisible() and not win.fit_section.isVisible()
+    app.processEvents()
+    # the Fit button opens the Cuts window in its Gaussian-fit view (empty until a circle is drawn)
+    assert win.canvas.mode == "fit" and win.dock_cuts.isVisible() and win.cuts.mode.currentText() == "Gaussian fit"
+    assert not win.fit_section.isVisible() and win.cuts.fit_view.tiles() == [] and not win.cuts.plot.isVisible()
     c = win.canvas
     # drag a circle: press at the centre, move out, release
     sx, sy = c.view.image_to_screen(40.0, 22.0)
@@ -740,6 +744,21 @@ def test_fit_mode_gaussian(app, win, tmp_path):
     rows = {k: v[1].text() for k, v in win.fit_panel.grid._rows.items()}
     assert rows["centre"].startswith("40.30, 21.70") and rows["Δ star"] == "+8.30, -10.30 px" and "mas" in rows["r, PA"]
     assert rows["mean FWHM"].endswith("mas") and rows["fit"].startswith("ok") and rows["± centre"] != "-"
+    # the view: the data cutout beside the model on the same grid, from gaussfit.cutouts
+    tiles = win.cuts.fit_view.tiles()
+    assert [t[0].split("  ")[0] for t in tiles] == ["data", "model"] and tiles[0][1].shape == tiles[1][1].shape
+    data, mdl, x0, y0 = gf.cutouts(c.plane, res)
+    assert data.shape == (17, 17) and (x0, y0) == (32, 14) and np.allclose(mdl[8, 8], res["bg"] + res["amp"], rtol=0.05)
+    assert np.isnan(gf.cutouts(np.full((40, 40), np.nan), res)[1][0, 0])
+    assert gf.cutouts(c.plane, {"ok": False, "aperture": (40.0, 22.0, 6.0)})[1] is None
+    win.cuts.fit_view.grab()
+    # leaving Fit mode clears the circle and the fit overlay, and puts the Cuts window back on the cut it showed
+    win.a_mode_pan.trigger()
+    assert c.aperture() is None and c.fit_result is None and win.cuts.fit_view.tiles() == []
+    assert not win.fit_section.isVisible() and win.stats_section.isVisible()
+    assert win.cuts.mode.currentText() == before and win.cuts.plot.isVisible()
+    win.a_mode_fit.trigger()
+    assert win.cuts.mode.currentText() == "Gaussian fit"
     c.grab()                                                        # draws the circle and the FWHM ellipse
     # a plain click reuses the last radius; Esc clears everything
     px, py = c.view.image_to_screen(41.0, 22.0)

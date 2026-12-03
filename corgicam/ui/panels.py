@@ -550,9 +550,10 @@ class ProfilePlot(QtWidgets.QWidget):
 
 
 class CutsPanel(QtWidgets.QWidget):
-    """Mode chooser + ProfilePlot: row cut, column cut (following the cursor), radial profile about the star, histogram."""
+    """Mode chooser + ProfilePlot: row cut, column cut (following the cursor), radial profile about the star, histogram;
+    the "Gaussian fit" mode shows :class:`FitImages` (the data cutout beside the model) in place of the plot."""
 
-    MODES = ("row cut", "column cut", "radial profile", "histogram")
+    MODES = ("row cut", "column cut", "radial profile", "histogram", "Gaussian fit")
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -572,6 +573,9 @@ class CutsPanel(QtWidgets.QWidget):
         lay.addLayout(row)
         self.plot = ProfilePlot()
         lay.addWidget(self.plot, 1)
+        self.fit_view = FitImages()
+        self.fit_view.setVisible(False)
+        lay.addWidget(self.fit_view, 1)
         self.logy.toggled.connect(self._logy)
         self.mode.currentTextChanged.connect(lambda _t: self.refresh())
         self._plane = None
@@ -579,6 +583,13 @@ class CutsPanel(QtWidgets.QWidget):
         self._star = None
         self._lo_hi = (0.0, 1.0)
         self._box = None
+
+    def set_fit(self, data, model, origin, res, lut, stretch: str) -> None:
+        """What fit mode shows (see :meth:`FitImages.set_fit`); ``data`` None clears it."""
+        if data is None:
+            self.fit_view.clear()
+        else:
+            self.fit_view.set_fit(data, model, origin, res, lut, stretch)
 
     def set_box(self, box) -> None:
         """The statistics box (x0, y0, x1, y1) or None: the histogram covers it when there is one."""
@@ -604,11 +615,19 @@ class CutsPanel(QtWidgets.QWidget):
             self.refresh()
 
     def refresh(self) -> None:
+        mode = self.mode.currentText()
+        fitting = mode == "Gaussian fit"
+        self.fit_view.setVisible(fitting)
+        self.plot.setVisible(not fitting)
+        for w in (self.logy, self.freeze):
+            w.setEnabled(not fitting)
+        if fitting:
+            self.fit_view.update()
+            return
         plane = self._plane
         if plane is None:
             self.plot.clear()
             return
-        mode = self.mode.currentText()
         if mode == "row cut":
             if self._pixel is None:
                 return
@@ -636,6 +655,98 @@ class CutsPanel(QtWidgets.QWidget):
                 where = f"box x {xa}..{xb}, y {ya}..{yb}"
             counts, edges = st.histogram(plane, lo, hi, 128)
             self.plot.set_series(0.5 * (edges[1:] + edges[:-1]), counts, f"histogram of the {where} within display limits [{stats.fmt(lo, 4)}, {stats.fmt(hi, 4)}]", "value")
+
+
+class FitImages(QtWidgets.QWidget):
+    """Fit mode's view in the Cuts window: the pixels about the aperture beside the fitted Gaussian on the same grid,
+    both on the pane's colour map and stretch with limits shared from the data, the aperture and the fitted centre
+    drawn on each. ``set_fit`` takes what :func:`core.gaussfit.cutouts` returns."""
+
+    TILE = 150
+    GAP = 14
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._data = None
+        self._model = None
+        self._origin = (0, 0)
+        self._res: dict | None = None
+        self._lut = None
+        self._stretch = "linear"
+        self.setMinimumHeight(self.TILE + 62)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Expanding)
+
+    def set_fit(self, data, model, origin, res, lut, stretch: str) -> None:
+        self._data, self._model, self._origin, self._res, self._lut, self._stretch = data, model, origin, res, lut, stretch
+        self.update()
+
+    def clear(self) -> None:
+        self.set_fit(None, None, (0, 0), None, None, "linear")
+
+    def tiles(self) -> list[tuple[str, np.ndarray]]:
+        """(title, plane) for each tile drawn: the data, then the model when the fit succeeded."""
+        if self._data is None or self._data.size == 0:
+            return []
+        out = [("data", self._data)]
+        if self._model is not None and self._res is not None:
+            out.append((f"model  FWHM {self._res['fwhm']:.2f} px", self._model))
+        return out
+
+    def _image(self, plane: np.ndarray, lo: float, hi: float) -> QtGui.QImage:
+        idx = (st.normalise(plane, lo, hi, self._stretch) * 255.0 + 0.5).astype(np.uint8)
+        lut = self._lut if self._lut is not None else st.lut("grey", False)
+        return render.rgb_to_qimage(lut[idx])
+
+    def paintEvent(self, event):
+        p = QtGui.QPainter(self)
+        theme = theming.current_theme()
+        pal = theme.palette
+        tiles = self.tiles()
+        if not tiles:
+            p.setPen(QtGui.QColor(pal.muted))
+            rect = self.rect().adjusted(8, 8, -8, -8)
+            p.drawText(rect, int(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignTop | QtCore.Qt.TextFlag.TextWordWrap),
+                       "Fit mode: drag a circle on the image (press at the centre, pull out to the radius; a click reuses the last "
+                       "radius). The pixels inside it and the fitted Gaussian appear here side by side.")
+            p.end()
+            return
+        finite = self._data[np.isfinite(self._data)]
+        lo, hi = (float(finite.min()), float(finite.max())) if finite.size else (0.0, 1.0)
+        p.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform, False)
+        font = QtGui.QFont(theming.theme_fonts(theme)["ui"], max(8, theme.type.size - 1))
+        p.setFont(font)
+        x = 8
+        top = 22
+        x0, y0 = self._origin
+        xc, yc, r = self._res["aperture"] if self._res else (0.0, 0.0, 0.0)
+        for title, plane in tiles:
+            h, w = plane.shape
+            scale = self.TILE / max(h, w)
+            tw, th = w * scale, h * scale
+            target = QtCore.QRectF(x, top, tw, th)
+            p.setPen(QtGui.QColor(pal.muted))
+            p.drawText(QtCore.QRectF(x, 2, max(tw, 160), 18), int(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter), title)
+            p.drawImage(target, self._image(plane, lo, hi))
+            p.setPen(QtGui.QPen(QtGui.QColor(pal.line), 1))
+            p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+            p.drawRect(target)
+            if self._res:
+                pen = QtGui.QPen(QtGui.QColor(pal.action), 1.2)
+                p.setPen(pen)
+                p.drawEllipse(QtCore.QPointF(x + (xc - x0 + 0.5) * scale, top + (yc - y0 + 0.5) * scale), r * scale, r * scale)
+                if self._res.get("ok"):
+                    fx, fy = x + (self._res["x"] - x0 + 0.5) * scale, top + (self._res["y"] - y0 + 0.5) * scale
+                    p.drawLine(QtCore.QPointF(fx - 5, fy), QtCore.QPointF(fx + 5, fy))
+                    p.drawLine(QtCore.QPointF(fx, fy - 5), QtCore.QPointF(fx, fy + 5))
+            x += tw + self.GAP
+        if self._res and not self._res.get("ok"):
+            p.setPen(QtGui.QColor(pal.err))
+            p.drawText(QtCore.QRectF(x, top, max(40, self.width() - x - 8), self.TILE), int(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignTop | QtCore.Qt.TextFlag.TextWordWrap),
+                       self._res.get("message", "fit failed"))
+        p.setPen(QtGui.QColor(pal.muted))
+        p.drawText(QtCore.QRectF(8, top + self.TILE + 4, self.width() - 16, 34), int(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignTop | QtCore.Qt.TextFlag.TextWordWrap),
+                   f"both: {self._stretch}, limits {stats.fmt(lo, 4)} to {stats.fmt(hi, 4)} from the data; circle = aperture, + = fitted centre")
+        p.end()
 
 
 # --------------------------------------------------------------------------- statistics

@@ -105,3 +105,21 @@ def fit_aperture(arr: np.ndarray, xc: float, yc: float, r: float) -> dict:
     res = fit(sub, x0, y0)
     res["aperture"] = (float(xc), float(yc), float(r))
     return res
+
+
+def cutouts(arr: np.ndarray, res: dict, margin: float = 1.3) -> tuple[np.ndarray, np.ndarray | None, int, int]:
+    """``(data, model, x0, y0)``: a square cutout of ``arr`` about the aperture in ``res`` (half-width ``margin`` × r)
+    and the fitted Gaussian evaluated on the same pixels (NaN where the data is), or None when the fit failed.
+    ``x0, y0`` are the cutout's origin in image coordinates."""
+    xc, yc, r = res["aperture"]
+    half = max(3, int(math.ceil(r * margin)))
+    cx, cy = int(round(xc)), int(round(yc))
+    x0, x1 = max(0, cx - half), min(arr.shape[1], cx + half + 1)
+    y0, y1 = max(0, cy - half), min(arr.shape[0], cy + half + 1)
+    data = np.asarray(arr[y0:y1, x0:x1], dtype=float)
+    if not res.get("ok") or data.size == 0:
+        return data, None, x0, y0
+    yy, xx = np.mgrid[y0:y1, x0:x1]
+    mdl = model((xx.astype(float), yy.astype(float)), res["amp"], res["x"], res["y"], res["sigma_x"], res["sigma_y"],
+                math.radians(res["theta_deg"]), res["bg"])
+    return data, np.where(np.isfinite(data), mdl, np.nan), x0, y0

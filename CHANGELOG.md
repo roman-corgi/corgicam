@@ -17,6 +17,9 @@
 - Files window: **Group by** visit ID (`VISITID`), target, level or the `SATSPOTS` flag folds the list under headers (remembered);
   headers drag up and down, and file stepping follows the list as shown (filtered, grouped, as dragged).
 - Recipe window: clicking a step scrolls the JSON so that step starts at the top of the view.
+- Fit mode: the Fit button opens the Cuts window in a Gaussian-fit view that shows the data cutout beside the fitted
+  model (same grid, colour map, stretch and limits; `gaussfit.cutouts`) instead of a plot; Pan or Box clears the circle
+  and the fit overlay and restores the cut.
 - Info panel: the first block is now target, level, mode, visit and frame size (`instrument.identity`), legible instead of
   one elided object line; the layer and WCS rows are gone (the pane bar has the layer). The instrument panel keeps the
   optical facts (filter, λ/D, dark hole, DPAM, exposure), drops the roll (the compass has it), and scrolls them with the strip.
