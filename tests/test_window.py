@@ -951,3 +951,89 @@ def test_polarization_pairs_side_by_side(app, win, pol_dir):
     assert len(win.panes) == 1 and win._pair_group == [] and win.grid.group == [] and not win.grid.outline.isVisible()
     assert ("viewer/pairs", win.a_pairs) in win._lock_settings()
     win.show_frame(0)
+
+
+def test_files_window_groups_by_visit(app, win, sample_dir, tmp_path):
+    """Group by visit: headers per VISITID with the files under them; rows, filter and selection keep working."""
+    import shutil
+    from astropy.io import fits
+    d = tmp_path / "visits"
+    d.mkdir()
+    for name, visit, spots in (("v1_a.fits", "0000000001", 0), ("v1_b.fits", "0000000001", 1), ("v2_a.fits", "0000000002", True), ("v0.fits", None, None)):
+        shutil.copy(os.path.join(sample_dir, "a_l2b.fits"), d / name)
+        with fits.open(d / name, mode="update") as h:
+            if visit:
+                h[0].header["VISITID"] = visit
+            if spots is not None:
+                h[1].header["SATSPOTS"] = spots
+    fl = win.frame_list
+    assert fl.group_by() == "no grouping"
+    win.open_folder(str(d))
+    app.processEvents()
+    assert len(win.session.frames) == 4 and fl.tree.topLevelItemCount() == 4
+    fl.set_group_by("visit")
+    app.processEvents()
+    tree = fl.tree
+    assert tree.topLevelItemCount() == 3 and [tree.topLevelItem(i).childCount() for i in range(3)] == [2, 1, 1]
+    heads = [tree.topLevelItem(i).text(0) for i in range(3)]
+    assert heads[0].startswith("0000000001") and "(2 files)" in heads[0] and heads[2].startswith("no visit ID")
+    assert fl.visible_rows() == [1, 2, 3, 0] and fl.current_row() == 0 and win.session.index == 0     # as shown: v0 is last
+    assert tree.currentItem() is fl._items[0] and tree.topLevelItem(0).isExpanded()
+    # a header is not a row: clicking it shows nothing; a file under a header does
+    assert fl.row_of(tree.topLevelItem(1)) == -1
+    tree.setCurrentItem(fl._items[3])                          # files are listed by name: v0, v1_a, v1_b, v2_a
+    app.processEvents()
+    assert win.session.index == 3 and win.windowTitle().endswith("v2_a.fits")
+    tree.setCurrentItem(tree.topLevelItem(2))
+    app.processEvents()
+    assert win.session.index == 3 and fl.current_row() == -1 and fl.selected_rows() == []
+    # the filter hides headers whose files are all hidden
+    fl.filter.setText("v1_")
+    app.processEvents()
+    assert fl.visible_rows() == [1, 2] and tree.topLevelItem(1).isHidden() and tree.topLevelItem(2).isHidden()
+    assert not tree.topLevelItem(0).isHidden()
+    fl.filter.setText("")
+    # the SATSPOTS flag (0/1 or a FITS logical) reads as words
+    fl.set_group_by("satellite spots")
+    app.processEvents()
+    assert [tree.topLevelItem(i).text(0).split("   ")[0] for i in range(3)] == ["no satellite spots", "satellite spots", "SATSPOTS unset"]
+    assert [tree.topLevelItem(i).childCount() for i in range(3)] == [1, 2, 1] and fl.row_of(tree.topLevelItem(1).child(1)) == 3
+    # headers drag up and down: stepping and the shown order follow, and the order survives regrouping
+    fl.set_group_by("visit")
+    app.processEvents()
+    fl.move_group(2, 0)                                                    # "no visit ID" to the top
+    assert [tree.topLevelItem(i).text(0).split("   ")[0] for i in range(3)] == ["no visit ID", "0000000001", "0000000002"]
+    assert fl.visible_rows() == [0, 1, 2, 3] and tree.topLevelItem(0).isExpanded()
+    win.show_frame(0)
+    win.step_frame(+1)
+    assert win.session.index == 1
+    win.step_frame(-1)
+    win.step_frame(-1)
+    assert win.session.index == 3, "wraps round the shown order"
+    vp = tree.viewport()
+    start = tree.visualItemRect(tree.topLevelItem(2)).center()             # drag the last header above the first by mouse
+    end = QtCore.QPoint(start.x(), tree.visualItemRect(tree.topLevelItem(0)).top() + 1)
+    QtTest.QTest.mousePress(vp, QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.KeyboardModifier.NoModifier, start)
+    QtTest.QTest.mouseMove(vp, QtCore.QPoint(start.x(), tree.visualItemRect(tree.topLevelItem(1)).top() + 1))
+    QtTest.QTest.mouseMove(vp, end)
+    QtTest.QTest.mouseRelease(vp, QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.KeyboardModifier.NoModifier, end)
+    app.processEvents()
+    assert [tree.topLevelItem(i).text(0).split("   ")[0] for i in range(3)] == ["0000000002", "no visit ID", "0000000001"]
+    assert fl.current_row() == 3 and tree._dragging is None
+    QtTest.QTest.mouseClick(vp, QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.KeyboardModifier.NoModifier,
+                            tree.visualItemRect(tree.topLevelItem(1)).center())                 # a click folds a group
+    assert not tree.topLevelItem(1).isExpanded() and fl.current_row() == 3
+    QtTest.QTest.mouseClick(vp, QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.KeyboardModifier.NoModifier,
+                            tree.visualItemRect(tree.topLevelItem(1)).center())
+    assert tree.topLevelItem(1).isExpanded()
+    fl.set_group_by("satellite spots")
+    fl.set_group_by("visit")
+    app.processEvents()
+    assert [tree.topLevelItem(i).text(0).split("   ")[0] for i in range(3)] == ["0000000002", "no visit ID", "0000000001"]
+    # regrouping keeps the current file; no grouping is flat again
+    win.show_frame(1)
+    fl.set_group_by("no grouping")
+    app.processEvents()
+    assert tree.topLevelItemCount() == 4 and fl.current_row() == 1 and tree.rootIsDecorated() is False
+    win.open_folder(str(sample_dir))
+    win.show_frame(0)

@@ -724,20 +724,56 @@ class FitPanel(QtWidgets.QWidget):
 # --------------------------------------------------------------------------- frame list
 class _FileTree(QtWidgets.QTreeWidget):
     """The list itself: a right-click opens the menu for the row under the mouse without making it current
-    (Qt would otherwise select it on the press, which shows it in the current pane)."""
+    (Qt would otherwise select it on the press, which shows it in the current pane). A group header drags up
+    or down past the other headers (a plain press-and-move; the headers are not selectable, so Qt's own
+    drag and drop is not used)."""
 
     def __init__(self, owner: "FrameList"):
         super().__init__()
         self._owner = owner
+        self._dragging = None            # the header being moved
+        self._moved = False
 
     def mousePressEvent(self, event):
         if event.button() == QtCore.Qt.MouseButton.RightButton:
             return                      # no selection change; contextMenuEvent follows
+        item = self.itemAt(event.position().toPoint())
+        if event.button() == QtCore.Qt.MouseButton.LeftButton and item is not None and item.parent() is None \
+                and FrameList.row_of(item) < 0:
+            self._dragging, self._moved = item, False
+            self.setCursor(QtCore.Qt.CursorShape.ClosedHandCursor)
+            return                      # a header never becomes current; a click folds it, a move drags it
         super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        g = self._dragging
+        if g is None:
+            super().mouseMoveEvent(event)
+            return
+        pos = event.position().toPoint()
+        target = self.itemAt(pos)
+        if target is not None and target.parent() is not None:
+            target = target.parent()
+        if target is None or target is g:
+            return
+        rect = self.visualItemRect(target)
+        src, dst = self.indexOfTopLevelItem(g), self.indexOfTopLevelItem(target)
+        if (dst > src and pos.y() > rect.center().y()) or (dst < src and pos.y() < rect.center().y()):
+            self._moved = True
+            self._owner.move_group(src, dst)
+
+    def mouseReleaseEvent(self, event):
+        g, self._dragging = self._dragging, None
+        if g is not None:
+            self.unsetCursor()
+            if not self._moved:
+                g.setExpanded(not g.isExpanded())
+            return
+        super().mouseReleaseEvent(event)
 
     def contextMenuEvent(self, event):
         item = self.itemAt(event.pos())
-        row = int(item.data(0, QtCore.Qt.ItemDataRole.UserRole)) if item is not None else -1
+        row = FrameList.row_of(item)
         self._owner.show_context_menu(row, event.globalPos())
         event.accept()
 
@@ -751,6 +787,11 @@ class FrameList(QtWidgets.QWidget):
 
     COLUMNS = ("File", "Level", "Mode", "Filter", "DPAM", "Exp", "Shape")
     KEYS = ("name", "DATALVL", "LSAMNAME", "CFAMNAME", "DPAMNAME", "EXPTIME", "shape")
+    #: the "Group by" choices: label -> (summary key, what a file without it is called, how a value reads as a header)
+    GROUPS = {"no grouping": None, "visit": ("VISITID", "no visit ID", None), "target": ("TARGET", "no target", None),
+              "level": ("DATALVL", "no level", None),
+              "satellite spots": ("SATSPOTS", "SATSPOTS unset",
+                                  lambda v: "satellite spots" if v.strip().upper() in ("1", "T", "TRUE") else "no satellite spots")}
 
     selected = QtCore.Signal(int)
     remove_requested = QtCore.Signal(list)
@@ -784,10 +825,21 @@ class FrameList(QtWidgets.QWidget):
         row.addWidget(self.clear_btn)
         row.addWidget(self.folder_label, 1)
         lay.addLayout(row)
+        frow = QtWidgets.QHBoxLayout()
+        frow.setSpacing(6)
         self.filter = QtWidgets.QLineEdit()
         self.filter.setPlaceholderText("filter (name, level, filter...)")
         self.filter.setClearButtonEnabled(True)
-        lay.addWidget(self.filter)
+        self.group_combo = QtWidgets.QComboBox()
+        self.group_combo.addItems(list(self.GROUPS))
+        self.group_combo.setToolTip("group the files under headers: by visit ID (VISITID), target, data level or the SATSPOTS flag")
+        self.group_combo.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        group_label = QtWidgets.QLabel("Group by")
+        group_label.setProperty("role", "hint")
+        frow.addWidget(self.filter, 1)
+        frow.addWidget(group_label)
+        frow.addWidget(self.group_combo)
+        lay.addLayout(frow)
         self.tree = _FileTree(self)
         self.tree.setColumnCount(len(self.COLUMNS))
         self.tree.setHeaderLabels(list(self.COLUMNS))
@@ -804,9 +856,13 @@ class FrameList(QtWidgets.QWidget):
         self.count.setProperty("role", "hint")
         lay.addWidget(self.count)
         self.filter.textChanged.connect(self._apply_filter)
+        self.group_combo.currentTextChanged.connect(lambda _t: self._regroup())
         self.tree.currentItemChanged.connect(self._on_current)
         self._block = False
         self._items: list[QtWidgets.QTreeWidgetItem] = []
+        self._groups: list[QtWidgets.QTreeWidgetItem] = []
+        self._frames = []
+        self._group_order: dict[str, list[str]] = {}        # grouping -> header values as the user dragged them
         self.a_remove = QtGui.QAction("Remove from list", self)
         self.a_remove.setShortcut(QtGui.QKeySequence.StandardKey.Delete)
         self.a_remove.setShortcutContext(QtCore.Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -836,10 +892,73 @@ class FrameList(QtWidgets.QWidget):
         a.triggered.connect(lambda: self.remove_requested.emit(rows))
         menu.popup(global_pos)
 
+    @staticmethod
+    def row_of(item) -> int:
+        """The file row an item stands for, -1 for nothing or a group header."""
+        if item is None:
+            return -1
+        v = item.data(0, QtCore.Qt.ItemDataRole.UserRole)
+        return -1 if v is None else int(v)
+
+    def group_by(self) -> str:
+        return self.group_combo.currentText()
+
+    def set_group_by(self, name: str) -> None:
+        if name in self.GROUPS:
+            self.group_combo.setCurrentText(name)
+
+    @staticmethod
+    def _group_value(summary: dict, spec) -> str:
+        key, none_label, fmt = spec
+        v = summary.get(key, "")
+        return (fmt(v) if fmt else v) if v != "" else none_label
+
+    def move_group(self, src: int, dst: int) -> None:
+        """Move the group header at top-level index ``src`` to ``dst``; stepping and side-by-side follow the shown order."""
+        n = self.tree.topLevelItemCount()
+        if not (0 <= src < n and 0 <= dst < n) or src == dst:
+            return
+        cur = self.tree.currentItem()
+        self._block = True                       # taking the header out drops the current item; put it back quietly
+        g = self.tree.takeTopLevelItem(src)
+        self.tree.insertTopLevelItem(dst, g)
+        g.setExpanded(True)
+        if cur is not None and self.row_of(cur) >= 0 and self.tree.currentItem() is not cur:
+            self.tree.setCurrentItem(cur)
+        self._block = False
+        self._groups = [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
+        self._group_order[self.group_by()] = [str(x.data(0, QtCore.Qt.ItemDataRole.UserRole + 1)) for x in self._groups]
+
+    def _regroup(self) -> None:
+        self.set_frames(self._frames, self.current_row())
+
     def set_frames(self, frames, current: int) -> None:
+        self._frames = list(frames)
         self._block = True
         self.tree.clear()
         self._items = []
+        self._groups = []
+        spec = self.GROUPS.get(self.group_by())
+        self.tree.setRootIsDecorated(spec is not None)
+        parents: dict[str, QtWidgets.QTreeWidgetItem] = {}
+        if spec is not None:
+            key, none_label, fmt = spec
+            values = [self._group_value(fr.summary, spec) for fr in frames]
+            dragged = self._group_order.get(self.group_by(), [])
+            order = sorted(set(values), key=lambda v: (0, dragged.index(v), "") if v in dragged else (1, v == none_label, v))   # as dragged, then new groups, files without the key last
+            for v in order:
+                n = values.count(v)
+                g = QtWidgets.QTreeWidgetItem([f"{v}   ({n} file{'s' if n != 1 else ''})"])
+                g.setFlags(QtCore.Qt.ItemFlag.ItemIsEnabled)                   # a header: not selectable, not a row
+                g.setFirstColumnSpanned(True)
+                font = g.font(0)
+                font.setBold(True)
+                g.setFont(0, font)
+                g.setToolTip(0, (f"{key} = {v}" if v != none_label else f"files without {key}") + "\ndrag the header to move the group up or down")
+                g.setData(0, QtCore.Qt.ItemDataRole.UserRole + 1, v)
+                self.tree.addTopLevelItem(g)
+                parents[v] = g
+                self._groups.append(g)
         for i, fr in enumerate(frames):
             s = fr.summary
             cols = [fr.name if k == "name" else s.get(k, "") for k in self.KEYS]
@@ -855,8 +974,13 @@ class FrameList(QtWidgets.QWidget):
                 it.setText(1, "unreadable")
             it.setToolTip(0, tip)
             it.setData(0, QtCore.Qt.ItemDataRole.UserRole, i)
-            self.tree.addTopLevelItem(it)
+            if spec is not None:
+                parents[self._group_value(s, spec)].addChild(it)
+            else:
+                self.tree.addTopLevelItem(it)
             self._items.append(it)
+        for g in self._groups:
+            g.setExpanded(True)
         for c in range(1, len(self.COLUMNS)):
             self.tree.resizeColumnToContents(c)
         dirs = sorted({os.path.dirname(fr.path) for fr in frames})
@@ -876,8 +1000,7 @@ class FrameList(QtWidgets.QWidget):
         self._update_count()
 
     def current_row(self) -> int:
-        it = self.tree.currentItem()
-        return -1 if it is None else int(it.data(0, QtCore.Qt.ItemDataRole.UserRole))
+        return self.row_of(self.tree.currentItem())
 
     def _update_count(self) -> None:
         n = len(self._items)
@@ -889,19 +1012,29 @@ class FrameList(QtWidgets.QWidget):
         for it in self._items:
             row = " ".join(it.text(c) for c in range(len(self.COLUMNS))).lower()
             it.setHidden(bool(t) and t not in row)
+        for g in self._groups:                                     # a header goes with its files
+            g.setHidden(all(g.child(i).isHidden() for i in range(g.childCount())))
 
     def _on_current(self, cur, _prev) -> None:
         self._update_count()
-        if not self._block and cur is not None:
-            self.selected.emit(int(cur.data(0, QtCore.Qt.ItemDataRole.UserRole)))
+        row = self.row_of(cur)
+        if not self._block and row >= 0:
+            self.selected.emit(row)
 
     def _remove_selected(self) -> None:
-        rows = sorted({int(it.data(0, QtCore.Qt.ItemDataRole.UserRole)) for it in self.tree.selectedItems()}, reverse=True)
+        rows = sorted(self.selected_rows(), reverse=True)
         if rows:
             self.remove_requested.emit(rows)
 
     def selected_rows(self) -> list[int]:
-        return sorted({int(it.data(0, QtCore.Qt.ItemDataRole.UserRole)) for it in self.tree.selectedItems()})
+        return sorted({self.row_of(it) for it in self.tree.selectedItems()} - {-1})
 
     def visible_rows(self) -> list[int]:
-        return [i for i, it in enumerate(self._items) if not it.isHidden()]
+        """The rows on show, in the order the list shows them (groups as dragged)."""
+        rows: list[int] = []
+        for i in range(self.tree.topLevelItemCount()):
+            top = self.tree.topLevelItem(i)
+            for it in ([top] if self.row_of(top) >= 0 else [top.child(c) for c in range(top.childCount())]):
+                if not it.isHidden():
+                    rows.append(self.row_of(it))
+        return rows

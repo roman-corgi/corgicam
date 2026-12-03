@@ -886,6 +886,9 @@ class ViewerWindow(ThemedWindow):
                 v = s.value(key)
                 if v is not None:
                     act.setChecked(str(v).lower() in ("true", "1"))
+            g = s.value("viewer/files_group")
+            if g:
+                self.frame_list.set_group_by(str(g))
         except Exception:  # noqa: BLE001
             pass
 
@@ -903,6 +906,7 @@ class ViewerWindow(ThemedWindow):
                          ("viewer/star_shown", self.a_star), ("viewer/regions_shown", self.a_regions),
                              ("viewer/pill_shown", self.a_pill), ("viewer/working_shown", self.a_working), *self._lock_settings()):
             s.setValue(key, act.isChecked())
+        s.setValue("viewer/files_group", self.frame_list.group_by())
         for d in (self.dock_header, self.dock_files, self.dock_cuts):
             d.close()
         self._blink.stop()
@@ -1046,8 +1050,9 @@ class ViewerWindow(ThemedWindow):
         self.show_frame(self._stepped(self.session.index, delta))
 
     def _stepped(self, index: int, delta: int) -> int:
+        """The next file: through the Files window's list as shown (filtered, grouped, groups as dragged)."""
         rows = self.frame_list.visible_rows()
-        if rows and index in rows and len(rows) < len(self.session.frames):
+        if rows and index in rows:
             return rows[(rows.index(index) + delta) % len(rows)]
         return (index + delta) % len(self.session.frames)
 

@@ -89,7 +89,7 @@ class Frame:
                 naxes = [shape_hdr.get(f"NAXIS{i}") for i in range(1, shape_hdr.get("NAXIS", 0) + 1)]
                 if naxes:
                     info["shape"] = "x".join(str(n) for n in naxes)
-                for key in ("DATALVL", "DATATYPE", "CFAMNAME", "LSAMNAME", "DPAMNAME", "EXPTIME", "TARGET", "VISTYPE", "FTIMEUTC"):
+                for key in ("DATALVL", "DATATYPE", "CFAMNAME", "LSAMNAME", "DPAMNAME", "EXPTIME", "TARGET", "VISTYPE", "VISITID", "SATSPOTS", "FTIMEUTC"):
                     v = hdr1.get(key, hdr0.get(key))
                     if v not in (None, ""):
                         info[key] = str(v)

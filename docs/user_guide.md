@@ -192,7 +192,12 @@ size, where the windows go (floating or snapped in), the overlay choices and the
 **Files** window lists the opened files with their level, mode, filter, DPAM, exposure and shape:
 **Open folder…** replaces the list with that folder's FITS files (the folder is shown beside the
 button), **Add files…** adds to it (both dialogs start in the folder you last opened, or the folder of the last file, remembered
-between runs), **Clear** empties it (the same as File > Close all), the filter box narrows it, Delete removes rows. A click shows
+between runs), **Clear** empties it (the same as File > Close all), the filter box narrows it, Delete removes rows. **Group by**
+(beside the filter) folds the files under headers by visit ID (`VISITID`), target, data level or the satellite-spot
+flag (`SATSPOTS`: "satellite spots" / "no satellite spots"), files without the keyword last under their own header; the headers are not rows (clicking one shows nothing) and a header hides
+with its files when the filter leaves none. Drag a header up or down to reorder the groups: space and backspace
+step through the files in the order shown, and **Files side by side** with nothing selected tiles them in that
+order too. The grouping is remembered between runs, the dragged order for the session. A click shows
 the file in the current pane; a right-click leaves the shown file alone and offers "Show in the
 current pane", "Open in a new pane", "Show side by side" (the selection, or that row) and "Remove". Theme menu
 switches the style; user themes go in `~/.corgicam/themes/*.toml`.

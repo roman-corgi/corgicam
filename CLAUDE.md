@@ -32,7 +32,7 @@ layout, the same theme engine as `../corgidrp_gui` and `../corgisim_gui` (a copy
     corgicam/core/recipes.py    recipes(headers) -> Recipe(key, hdu, raw, data) from RECIPE/RECIPE<n>; tokens(obj) -> (kind, text) JSON tokens
     corgicam/core/gaussfit.py   aperture(arr, xc, yc, r) -> box with NaN corners; fit(sub) / fit_aperture(arr, xc, yc, r) -> 2D Gaussian + bg (scipy)
     corgicam/core/compass.py    sky_axes(wcs, x, y) -> N/E unit vectors in image pixels; detector_axes(header) (corgidrp northup HISTORY line)
-    corgicam/ui/panels.py       ReadoutStrip (DS9 info strip above the image), Panner, Magnifier, ColorBar, CutsPanel/ProfilePlot, StatsPanel, FrameList
+    corgicam/ui/panels.py       ReadoutStrip (DS9 info strip above the image), Panner, Magnifier, ColorBar, CutsPanel/ProfilePlot, StatsPanel, FrameList (Group by visit/target/level: header items with no UserRole row, FrameList.row_of; _items stays the flat per-row list)
     corgicam/ui/header_view.py  HeaderTable, HeaderPanel (HDU drop-down, filter, copy; tables built lazily)
     corgicam/ui/recipe_window.py RecipeWindow: non-modal tool window, a tab per recipe, JSON coloured per token kind from the palette, steps as `step_label` boxes (J)
     corgicam/ui/dq_dialog.py    DQOverlayDialog: non-modal per-bit show/colour/opacity rows (Overlay > DQ overlay colours…)
