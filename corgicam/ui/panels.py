@@ -8,7 +8,7 @@ import numpy as np
 from qtpy import QtCore, QtGui, QtWidgets
 
 from .. import theming
-from ..core import cgi, stats
+from ..core import cgi, instrument, stats
 from ..core import stretch as st
 from . import render
 from .widgets.themed import ElidedLabel
@@ -104,8 +104,9 @@ class _Field(QtWidgets.QWidget):
 class ReadoutStrip(QtWidgets.QFrame):
     """DS9's info panel ("Info"), beside the panner and magnifier above the image: three blocks of key/value rows.
 
-    * identity and sky: object, layer (with the cube slice), RA/Dec when the header has a WCS; the file name,
-      often long, is ``file_label``, which the window puts on the section's title bar where it has the width;
+    * identity: target, data level, coronagraph mode, visit type and frame size (:func:`instrument.identity`);
+      the file name, often long, is ``file_label``, which the window puts on the section's title bar where it
+      has the width; the old object, layer and WCS fields are kept hidden so ``texts()`` still reports them;
     * cursor: x, y, the value, ERR and DQ (decoded corgidrp flags) under the pointer;
     * geometry from the reference point (the star, or a point set with ``R``): Δx, Δy, r in px / mas / λ/D, PA, and what the reference is.
 
@@ -116,7 +117,8 @@ class ReadoutStrip(QtWidgets.QFrame):
 
     # (key, name, value column width: a sample string measured in the data font, elided)
     BLOCKS = (
-        (("Object", "object", "0" * 16, True), ("Layer", "layer", "0" * 16, True), ("WCS", "wcs", "0" * 16, True)),
+        (("Target", "target", "0" * 3, True), ("Level", "level", "", True), ("Mode", "mode", "", True), ("Visit", "visit", "", True),
+         ("Frame", "frame", "", True)),
         (("X", "x", "-12345.6789012", False), ("Y", "y", "", False), ("Value", "value", "", False), ("ERR", "err", "", False), ("DQ", "dq", "", True)),
         (("Δx", "dx", "8888.8 px  8888 mas  88.88 λ/D", False), ("Δy", "dy", "", False), ("r", "r", "", False), ("PA", "pa", "", False), ("from", "ref", "", True)),
     )
@@ -164,6 +166,9 @@ class ReadoutStrip(QtWidgets.QFrame):
         self.fields["zoom"].set_visible(False)
         self.fields["file"] = _Field("File", 0, True, parent=self)
         self.fields["file"].set_visible(False)
+        for key, name in (("Object", "object"), ("Layer", "layer"), ("WCS", "wcs")):   # retired from the panel, kept for texts()
+            self.fields[name] = _Field(key, 0, True, parent=self)
+            self.fields[name].set_visible(False)
         self.file_label = ElidedLabel("", mode=QtCore.Qt.TextElideMode.ElideMiddle)
         self.file_label.setProperty("role", "readout_file")
         # an explicit minimum overrides the fields' minimums: the strip may be squeezed (and clip) when a
@@ -203,12 +208,18 @@ class ReadoutStrip(QtWidgets.QFrame):
             return ((plane.shape[1] - 1) / 2, (plane.shape[0] - 1) / 2, "centre")
         return None
 
-    def show_frame(self, frame, title: str, layer_text: str) -> None:
+    def show_frame(self, frame, title: str, layer_text: str, shape: tuple[int, int] | None = None) -> None:
         self.fields["file"].set(frame.name if frame else "", frame.path if frame else "")
         self.file_label.setFullText(frame.name if frame else "")
         self.file_label.setToolTip(frame.path if frame else "")
         self.fields["object"].set(title, title)
         self.fields["layer"].set(layer_text, layer_text)
+        rows = instrument.identity(frame.header, shape) if frame is not None and frame.loaded else []
+        for name, value, tip in rows:
+            self.fields[name].set(value, tip)
+        if not rows:
+            for name in ("target", "level", "mode", "visit", "frame"):
+                self.fields[name].set("" if frame is None else (title if name == "target" else ""), "")
 
     def show_cursor(self, frame, x: int, y: int, plane, err_plane, dq_plane, star, header) -> None:
         if x < 0 or plane is None:

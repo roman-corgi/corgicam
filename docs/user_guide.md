@@ -67,8 +67,10 @@ View > Panels). A first run starts with it folded, like every other panel, so th
 the mouse instead. Open, it holds the **Panner** (whole image, visible area outlined; click or drag it), the
 **Magnifier** (pixels around the cursor; `C` toggles a crosshair) and **Info**, three blocks of
 key/value rows with the file name on its title bar (long names are elided in the middle; the full
-path is the tooltip). The first block identifies what is shown: object (level, mode, filter, mask,
-target), layer (with the cube slice) and RA/Dec when the header has a celestial WCS. The second is
+path is the tooltip). The first block identifies what is shown: target, data level (with the product
+type), mode (the coronagraph mode and band, or the mechanism names; hover for the raw `*NAME` keywords),
+visit type (hover for the visit ID) and the frame size with what it is (full frame, image area, cutout).
+The layer and its slice are on the pane's bar; the roll is on the compass rose. The second is
 the cursor: X, Y (0-based, numpy `arr[y, x]`; the Overlay panel's 1-based toggle switches), the value, ERR and
 DQ (value and decoded corgidrp flags) under it. The third measures from the reference point: Δx, Δy
 in pixels, r in pixels, mas (from `PLTSCALE`, default 21.8 mas/px) and λ/D (from the CFAM filter),
@@ -98,10 +100,11 @@ follows the current frame while it is open; a mock placeholder ("Mock") is shown
 ## Instrument configuration
 The **Instrument configuration** section at the bottom (Ctrl+I, or the Instrument button) draws
 the optical train as in corgisim_gui's Setup View - DM1/DM2, SPAM, FPAM, LSAM, FSAM, CFAM, DPAM,
-EXCAM - from the `*NAME` mechanism keywords (the strip keeps its full width and gets a scroll bar
-under it when the viewer is narrower), with the coronagraph mode and its dark hole, the filter
-and λ/D, the field stop or slit, the DPAM element, exposure, gain and photon counting beside it. A
-cell shows "?" when the header lacks that keyword. Hover a cell for the keyword behind it.
+EXCAM - from the `*NAME` mechanism keywords, with the filter and λ/D, the dark hole, the DPAM element,
+exposure, gain and photon counting beside it; the strip keeps its full width and the whole row,
+facts included, gets a scroll bar under it when the viewer is narrower. A cell shows "?" when the
+header lacks that keyword. Hover a cell for the keyword behind it. Target, level, mode, visit and
+frame size are in the Info panel at the top.
 
 ## Panes: several images side by side
 The View menu tiles the image area into up to nine **panes**, each showing a file at a layer and a

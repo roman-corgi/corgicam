@@ -151,7 +151,8 @@ class OpticalTrainStrip(QtWidgets.QWidget):
 
 
 class InstrumentPanel(QtWidgets.QWidget):
-    """Strip on the left, facts on the right. ``set_header(header, shape)``; cheap when hidden."""
+    """The strip with the optical facts (filter, λ/D, dark hole, DPAM, exposure) beside it, in one scroll area so a
+    narrow viewer scrolls the whole row. ``set_header(header, shape)``; cheap when hidden."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -164,8 +165,13 @@ class InstrumentPanel(QtWidgets.QWidget):
         self.strip = OpticalTrainStrip()
         # the strip keeps its full width; a narrow window gets a scroll bar under it instead of squeezed cells
         self.strip.setMinimumWidth(self.strip.sizeHint().width())
+        self.body = QtWidgets.QWidget()
+        body_lay = QtWidgets.QHBoxLayout(self.body)
+        body_lay.setContentsMargins(0, 0, 0, 0)
+        body_lay.setSpacing(12)
+        body_lay.addWidget(self.strip)          # natural width; the facts follow, spare room stays at the right
         self.scroll = QtWidgets.QScrollArea()
-        self.scroll.setWidget(self.strip)
+        self.scroll.setWidget(self.body)
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded)
@@ -174,6 +180,7 @@ class InstrumentPanel(QtWidgets.QWidget):
         self.scroll.setFixedHeight(self.strip.minimumHeight() + self.scroll.horizontalScrollBar().sizeHint().height())
         self.scroll.viewport().setAutoFillBackground(False)
         self.strip.setAutoFillBackground(False)
+        self.body.setAutoFillBackground(False)
         lay.addWidget(self.scroll, 1)
         facts = QtWidgets.QWidget()
         facts.setProperty("role", "readout")
@@ -183,9 +190,10 @@ class InstrumentPanel(QtWidgets.QWidget):
         self.facts.setVerticalSpacing(1)
         self.facts.setColumnStretch(1, 1)
         self.facts.setRowStretch(99, 1)      # rows stay at the top when there are few
-        facts.setMinimumWidth(260)
-        facts.setMaximumWidth(360)
-        lay.addWidget(facts)
+        facts.setMinimumWidth(290)
+        facts.setMaximumWidth(340)
+        body_lay.addWidget(facts)
+        body_lay.addStretch(1)
         self._fact_rows: list[tuple[QtWidgets.QLabel, QtWidgets.QLabel]] = []
 
     def set_header(self, header, shape: tuple[int, int] | None) -> None:

@@ -48,6 +48,10 @@ def test_layers_slices_and_display(app, win):
     win.set_slice(1)
     assert slicer.index == 1 and slicer.label(1) == "KL 4" and slicer.axis == "KL modes"
     assert win.readout.texts()["layer"].startswith("SCI · KL 4")
+    t = win.readout.texts()
+    assert (t["target"], t["level"], t["mode"], t["visit"], t["frame"]) == ("test star", "L4", "HLC narrow FOV, band 1", "CGIVST_TDD_OBS", "64x64")
+    assert not any(win.readout.fields[k].value.isHidden() for k in ("target", "level", "mode", "visit", "frame"))
+    assert win.readout.fields["layer"].value.isHidden() and win.readout.fields["wcs"].value.isHidden()
     win.step_slice(+1)
     assert slicer.index == 2 and slicer.label(2) == "KL 8"
     slicer.slice_requested.emit(0)              # what a click on the first tick does

@@ -260,17 +260,41 @@ def train_cells(header, shape: tuple[int, int] | None = None) -> list[TrainCell]
     return cells
 
 
+def identity(header, shape: tuple[int, int] | None = None) -> list[tuple[str, str, str]]:
+    """(label, value, tooltip) for the info panel's first block: target, level, mode, visit, frame.
+
+    Mode is the coronagraph mode and band when the FPAM mask is known, else the mechanism names; the tooltip
+    always has the raw ``*NAME`` keywords. Frame is the plane's size and what it is (full frame, image area...).
+    """
+    rows: list[tuple[str, str, str]] = []
+    rows.append(("target", _get(header, "TARGET") or "", "TARGET"))
+    lvl = cgi.data_level(header)
+    dtype = _get(header, "DATATYPE")
+    rows.append(("level", (lvl + (f"  {dtype}" if dtype else "")) if lvl else "", "DATALVL" + ("  DATATYPE" if dtype else "")))
+    cor = coronagraph(header)
+    names = [f"{k[:4]} {_get(header, k)}" for k in ("LSAMNAME", "CFAMNAME", "FPAMNAME", "DPAMNAME") if _get(header, k)]
+    short = [str(_get(header, k)) for k in ("LSAMNAME", "CFAMNAME", "FPAMNAME", "DPAMNAME") if _get(header, k) not in (None, "", "IMAGING", "OPEN")]
+    mode = f"{cor['label']}, band {cor['band']}" if cor is not None else "  ".join(short)
+    rows.append(("mode", mode, " · ".join(names)))
+    vis = _get(header, "VISTYPE") or ""
+    extra = [f"{k} {_get(header, k)}" for k in ("VISITID", "OBSNAME") if _get(header, k)]
+    rows.append(("visit", vis, "VISTYPE" + ("  ·  " + " · ".join(extra) if extra else "")))
+    frame = ""
+    if shape:
+        frame = cgi.frame_kind(shape, header)
+        if lvl and frame.endswith(f" ({lvl})"):
+            frame = frame[: -len(f" ({lvl})")]
+    rows.append(("frame", frame, "NAXIS1 x NAXIS2 of the shown plane"))
+    return rows
+
+
 def summary(header, shape: tuple[int, int] | None = None) -> list[tuple[str, str]]:
-    """(label, value) rows under the strip: mode, band, λ/D, dark hole, visit, target, roll, exposure, gain."""
+    """(label, value) rows beside the strip: filter, λ/D, dark hole, DPAM, exposure (the identity rows, target,
+    level, mode, visit and frame, live in the info panel; see :func:`identity`)."""
     rows: list[tuple[str, str]] = []
     cor = coronagraph(header)
     flt = cgi.filter_info(header)
     lod = cgi.lambda_over_d_mas(header)
-    lvl = cgi.data_level(header)
-    if lvl:
-        rows.append(("level", lvl + (f"  {header.get('DATATYPE')}" if _get(header, "DATATYPE") else "")))
-    if cor is not None:
-        rows.append(("mode", f"{cor['label']}, band {cor['band']}"))
     if flt is not None:
         rows.append(("filter", f"{flt[0]}: {flt[1]:g} nm, FWHM {flt[2]:g} nm"))
     if lod:
@@ -281,13 +305,6 @@ def summary(header, shape: tuple[int, int] | None = None) -> list[tuple[str, str
     dpam = _get(header, "DPAMNAME")
     if dpam and dpam.upper() in DPAM_LABELS and dpam.upper() != "IMAGING":
         rows.append(("DPAM", DPAM_LABELS[dpam.upper()]))
-    for key, label in (("VISTYPE", "visit"), ("TARGET", "target"), ("OBSNAME", "obs")):
-        v = _get(header, key)
-        if v:
-            rows.append((label, v))
-    roll = _num(header, "ROLL")
-    if roll is not None:
-        rows.append(("roll", f"{roll:g}°"))
     exptime = _num(header, "EXPTIME")
     gain = _num(header, "EMGAIN_C")
     pc = _flag(header, "PHTCNT") or _flag(header, "ISPC")
@@ -300,6 +317,4 @@ def summary(header, shape: tuple[int, int] | None = None) -> list[tuple[str, str
         det.append("photon counting")
     if det:
         rows.append(("exposure", ", ".join(det)))
-    if shape:
-        rows.append(("frame", cgi.frame_kind(shape, header)))
     return rows

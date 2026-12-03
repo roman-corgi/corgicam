@@ -144,8 +144,15 @@ def test_instrument_cells_and_summary():
     assert cells["EXCAM"].name == "1024x1024" and "gain 1000" in cells["EXCAM"].detail and "photon counting" in cells["EXCAM"].detail
     assert cells["DM"].detail == "satellite spots on"
     rows = dict(instrument.summary(h, (1024, 1024)))
-    assert rows["mode"] == "HLC narrow FOV, band 1" and rows["dark hole"].startswith("3-9.7 λ/D = ")
-    assert rows["exposure"] == "60 s, gain 1000, photon counting" and rows["roll"] == "32°"
+    assert rows["dark hole"].startswith("3-9.7 λ/D = ") and rows["DPAM"] == "Wollaston 0/90"
+    assert rows["exposure"] == "60 s, gain 1000, photon counting"
+    assert not {"mode", "roll", "level", "target", "visit", "frame"} & set(rows), "identity rows moved to the info panel, roll to the compass"
+    ident = {k: (v, tip) for k, v, tip in instrument.identity(h, (1024, 1024))}
+    assert ident["target"][0] == "HD 1" and ident["level"][0] == "L2b" and ident["visit"][0] == "CGIVST_TDD_OBS"
+    assert ident["mode"] == ("HLC narrow FOV, band 1", "LSAM NFOV · CFAM 1F · FPAM HLC12_C2R5 · DPAM POL0")
+    assert ident["frame"][0] == "EXCAM image area 1024x1024"
+    plain = {k: v for k, v, _t in instrument.identity(fits.Header({"LSAMNAME": "NFOV", "CFAMNAME": "1F"}), (40, 50))}
+    assert plain == {"target": "", "level": "", "mode": "NFOV  1F", "visit": "", "frame": "50x40"}
     # sparse headers: everything missing, nothing crashes
     cells = instrument.train_cells(fits.Header(), None)
     assert all(c.status == "missing" for c in cells) and instrument.summary(fits.Header()) == []

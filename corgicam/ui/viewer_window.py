@@ -1118,7 +1118,7 @@ class ViewerWindow(ThemedWindow):
             return
         lo, hi = pane.limits(pane.display)
         star = pane.star()
-        self.readout.show_frame(fr, cgi.title_line(fr.header, plane.shape), pane.layer_text())
+        self.readout.show_frame(fr, cgi.title_line(fr.header, plane.shape), pane.layer_text(), plane.shape)
         self.readout.show_zoom(pane.canvas.zoom_text())
         self.header_panel.show_file(fr.file)
         self.instrument.set_header(fr.header, plane.shape)
@@ -1366,7 +1366,7 @@ class ViewerWindow(ThemedWindow):
             x, y = -1, -1
         if pane is not self._readout_pane:
             self._readout_pane = pane
-            self.readout.show_frame(fr, cgi.title_line(fr.header, plane.shape), pane.layer_text())
+            self.readout.show_frame(fr, cgi.title_line(fr.header, plane.shape), pane.layer_text(), plane.shape)
         lay = pane.layer_obj()
         kind = lay.kind if lay is not None else "sci"
         err = pane.plane_of("err") if kind not in ("err", "dq") else None
