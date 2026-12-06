@@ -21,7 +21,7 @@ from qtpy import QtCore, QtGui, QtWidgets
 from .. import theming
 from ..core import cgi, dqstyle, gaussfit
 from ..core import stretch as st
-from ..core.session import Session
+from ..core.session import Session, distinct_parts
 from .base import ThemedWindow
 from .canvas import ImageCanvas
 from .dq_dialog import DQOverlayDialog
@@ -161,6 +161,7 @@ class ViewerWindow(ThemedWindow):
         self.frame_list.clear_requested.connect(self.close_all)
         self.frame_list.tile_requested.connect(self.tile_frames)
         self.frame_list.open_in_pane_requested.connect(self.open_in_new_pane)
+        self.frame_list.subtract_requested.connect(self.subtract_frame)
         self.dq_dialog: DQOverlayDialog | None = None
         self.recipe_window: RecipeWindow | None = None
         self._pill_pane: ViewPane | None = None
@@ -193,6 +194,8 @@ class ViewerWindow(ThemedWindow):
         cuts_scroll.viewport().setAutoFillBackground(False)
         cuts_body.setAutoFillBackground(False)
         self.dock_cuts = self._dock("Cuts and statistics", cuts_scroll, "dockCuts", QtCore.QSize(480, 640))
+        self.cuts.mode.currentTextChanged.connect(lambda _t: self._sync_radial())
+        self.dock_cuts.visibilityChanged.connect(lambda _on: self._sync_radial())
 
         # --- bottom: instrument configuration (folds)
         self.instrument = InstrumentPanel()
@@ -292,6 +295,7 @@ class ViewerWindow(ThemedWindow):
             self.pane = None            # type: ignore[assignment]
             self.set_current_pane(self.panes[0])
         self._update_pane_chrome()
+        self._update_cuts_panes()
 
     def set_pane_count(self, n: int) -> None:
         n = max(1, min(n, PaneGrid.MAX_PANES))
@@ -381,6 +385,7 @@ class ViewerWindow(ThemedWindow):
             p.set_current(multi and p is self.pane and not boxed)
             p.set_closable(multi)
             p.canvas.slicer.set_suppressed(len(group) > 1 and p in group)   # the beams are side by side: no slider to swap them
+            p.show_colorbar(multi and self.a_pane_colorbars.isChecked())
         self.a_remove_pane.setEnabled(multi)
         self.a_single_pane.setEnabled(multi)
 
@@ -678,6 +683,9 @@ class ViewerWindow(ThemedWindow):
         for a in (self.a_mode_pan, self.a_mode_box, self.a_mode_fit):
             grp.addAction(a)
         grp.triggered.connect(self._on_mode)
+        self.a_radial = self._act("Radial", self._on_radial, "Shift+T", checkable=True,
+                                  tip="radial analysis: the mean and standard deviation in concentric annuli about the star, "
+                                      "in the Cuts window (choose the annulus width there); the IWA and OWA are marked")
         # panes and locks (View menu)
         self.a_add_pane = self._act("Add pane", self.add_pane, "Ctrl+N",
                                     tip="another pane of the current file: pick its extension in the pane's drop-down, or its slice, or another file")
@@ -701,8 +709,13 @@ class ViewerWindow(ThemedWindow):
             a.setData(mode)
             self.tile_group.addAction(a)
         self.tile_group.triggered.connect(lambda a: self.grid.set_mode(a.data()))
+        self.a_pane_colorbars = self._act("Colour bar in each pane", lambda _on: self._update_pane_chrome(), checkable=True,
+                                          checked=True, tip="with several panes, a colour bar under each image with its own limits")
         self.a_lock_view = self._act("Pan and zoom", None, checkable=True, checked=True, tip="panes of the same image size keep the same view")
-        self.a_lock_scale = self._act("Scale and limits", self._on_lock_changed, checkable=True, checked=True, tip="stretch and limit mode are the same in every pane")
+        self.a_lock_scale = self._act("Scale and limits", self._on_lock_changed, checkable=True, checked=False,
+                                      tip="the pane selected when you lock leads: every pane showing the same extension takes its "
+                                          "stretch and display limit values (off at every launch)")
+        self._scale_leader: ViewPane | None = None          # the pane the scale lock follows
         self.a_lock_color = self._act("Colour map, invert, contrast and bias", self._on_lock_changed, checkable=True, checked=True)
         self.a_lock_slice = self._act("Cube slice", None, checkable=True, checked=False, tip="stepping the slice steps every cube pane")
         self.a_lock_step = self._act("File stepping", None, checkable=True, checked=False, tip="space / backspace step the file in every pane")
@@ -719,6 +732,9 @@ class ViewerWindow(ThemedWindow):
         self.a_overlay = self._act("Overlay controls", self.overlay_popover.set_open, "O", checkable=True,
                                    tip="toggle buttons for every overlay, in a panel over the image")
         self.overlay_popover.toggled.connect(lambda on: (self.a_overlay.blockSignals(True), self.a_overlay.setChecked(on), self.a_overlay.blockSignals(False)))
+        # one panel over the image at a time: opening Display closes Overlay and the other way round
+        self.display_popover.toggled.connect(lambda on: on and self.overlay_popover.is_open() and self.overlay_popover.set_open(False))
+        self.overlay_popover.toggled.connect(lambda on: on and self.display_popover.is_open() and self.display_popover.set_open(False))
         # panels
         self.a_top = self._act("Panner, magnifier and info row", self.sec_top.set_open, "Ctrl+P", checkable=True, checked=self.sec_top.is_open(),
                                tip="fold the top row away; the cursor readout then floats on the image")
@@ -787,6 +803,7 @@ class ViewerWindow(ThemedWindow):
         v.addSeparator()
         for a in self.tile_group.actions():
             v.addAction(a)
+        v.addAction(self.a_pane_colorbars)
         lock = v.addMenu("Lock across panes")
         for a in (self.a_lock_view, self.a_lock_scale, self.a_lock_color, self.a_lock_slice, self.a_lock_step, self.a_lock_cursor):
             lock.addAction(a)
@@ -837,6 +854,7 @@ class ViewerWindow(ThemedWindow):
         tb.addAction(self.a_mode_pan)
         tb.addAction(self.a_mode_box)
         tb.addAction(self.a_mode_fit)
+        tb.addAction(self.a_radial)
         spacer = QtWidgets.QWidget()
         spacer.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Preferred)
         tb.addWidget(spacer)
@@ -883,7 +901,9 @@ class ViewerWindow(ThemedWindow):
             for key, act in (("viewer/panner_shown", self.a_panner), ("viewer/magnifier_shown", self.a_magnifier),
                              ("viewer/compass_sky", self.a_compass_sky), ("viewer/compass_det", self.a_compass_det),
                              ("viewer/star_shown", self.a_star), ("viewer/regions_shown", self.a_regions),
-                             ("viewer/pill_shown", self.a_pill), ("viewer/working_shown", self.a_working), *self._lock_settings()):
+                             ("viewer/pill_shown", self.a_pill), ("viewer/working_shown", self.a_working),
+                             ("viewer/pane_colorbars", self.a_pane_colorbars),
+                             *self._lock_settings()):
                 v = s.value(key)
                 if v is not None:
                     act.setChecked(str(v).lower() in ("true", "1"))
@@ -894,7 +914,7 @@ class ViewerWindow(ThemedWindow):
             pass
 
     def _lock_settings(self):
-        return (("viewer/lock_view", self.a_lock_view), ("viewer/lock_scale", self.a_lock_scale), ("viewer/lock_color", self.a_lock_color),
+        return (("viewer/lock_view", self.a_lock_view), ("viewer/lock_color", self.a_lock_color),   # the scale lock starts off
                 ("viewer/lock_slice", self.a_lock_slice), ("viewer/lock_step", self.a_lock_step), ("viewer/lock_cursor", self.a_lock_cursor),
                 ("viewer/pairs", self.a_pairs))
 
@@ -905,7 +925,9 @@ class ViewerWindow(ThemedWindow):
         for key, act in (("viewer/panner_shown", self.a_panner), ("viewer/magnifier_shown", self.a_magnifier),
                          ("viewer/compass_sky", self.a_compass_sky), ("viewer/compass_det", self.a_compass_det),
                          ("viewer/star_shown", self.a_star), ("viewer/regions_shown", self.a_regions),
-                             ("viewer/pill_shown", self.a_pill), ("viewer/working_shown", self.a_working), *self._lock_settings()):
+                             ("viewer/pill_shown", self.a_pill), ("viewer/working_shown", self.a_working),
+                             ("viewer/pane_colorbars", self.a_pane_colorbars),
+                             *self._lock_settings()):
             s.setValue(key, act.isChecked())
         s.setValue("viewer/files_group", self.frame_list.group_by())
         for d in (self.dock_header, self.dock_files, self.dock_cuts):
@@ -1096,6 +1118,8 @@ class ViewerWindow(ThemedWindow):
             return False
         if pane is not self.pane and self.a_lock_view.isChecked():
             self._follow_view(self.pane, pane)
+        if pane is not self.pane:
+            self._update_cuts_panes()                        # the radial profiles of every pane
         if pane is self.pane and self._last_cursor[0] >= 0 and self._cursor_pane is pane:
             self._on_cursor(*self._last_cursor, pane)
         return True
@@ -1104,10 +1128,16 @@ class ViewerWindow(ThemedWindow):
         """The toolbar, readout, header, instrument, cuts and statistics follow the current pane."""
         pane = self.pane
         fr, plane = pane.frame, pane.canvas.plane
+        self._link_limits()
+        for p in self.panes:            # the scale lock's leader may have moved, or the lock ended: each pane's limits again
+            lims = p.limits(p.display) if p.canvas.plane is not None else None
+            if lims is not None and tuple(p.canvas.limits()) != tuple(lims):
+                p.canvas.set_limits(*lims)                    # only a change re-renders
         self.frame_list.set_current(self.session.index)
         self._readout_pane = pane
         if fr is None or plane is None:
-            self.readout.show_frame(fr, ("unreadable: " + (fr.error or "")) if fr is not None else "", "")
+            card = pane.card if pane.card_view.isVisibleTo(pane) else None       # a card stands in for the image
+            self.readout.show_frame(fr, card.title if card is not None else ("unreadable: " + (fr.error or "")) if fr is not None else "", "")
             self.readout.show_cursor(None, -1, -1, None, None, None, None, None)
             self.header_panel.show_file(None)
             self.instrument.set_header(None, None)
@@ -1123,7 +1153,8 @@ class ViewerWindow(ThemedWindow):
         self.readout.show_zoom(pane.canvas.zoom_text())
         self.header_panel.show_file(fr.file)
         self.instrument.set_header(fr.header, plane.shape)
-        self.cuts.set_plane(plane, star, (lo, hi))
+        self._update_cuts_panes(refresh=False)
+        self.cuts.set_plane(plane, star, (lo, hi), pane.canvas.working)
         self.stats_panel.show_stats(plane, pane.canvas.box())
         self._update_dq_counts()
         self._update_recipe_window()
@@ -1143,6 +1174,28 @@ class ViewerWindow(ThemedWindow):
         self._show_in_pane(pane, pane.frame, kind_or_name, None, keep_view=True)
         self._sync_pairs(pane, "layer")
         self._sync_current_pane()
+
+    def subtract_frame(self, row: int) -> bool:
+        """The current pane's image minus file ``row``'s matching plane: a new extension of the current file (listed
+        in the pane's extension drop-down), shown in the current pane. A warning, and nothing changes, when the
+        images differ in size or there is nothing to subtract."""
+        pane = self.pane
+        fr = pane.frame
+        if not (0 <= row < len(self.session.frames)):
+            return False
+        other = self.session.frames[row]
+        try:
+            if fr is None or not fr.loaded or pane.layer_obj() is None:
+                raise ValueError("the current pane shows no image to subtract from")
+            if not self.session.touch(other):
+                raise ValueError(f"{other.name}: {other.error or 'unreadable'}")
+            lay = fr.subtract(other, pane.layer_obj().name, pane.slice)
+        except ValueError as exc:
+            QtWidgets.QMessageBox.warning(self, "Cannot subtract", str(exc))
+            return False
+        self.set_layer(lay.name)
+        self.statusBar().showMessage(f"{lay.name}: a new extension of {fr.name}", 6000)
+        return True
 
     def set_slice(self, index: int) -> None:
         """The current pane's cube slice (every cube pane when the slice lock is on)."""
@@ -1205,10 +1258,47 @@ class ViewerWindow(ThemedWindow):
                 d.cmap, d.invert, d.contrast, d.bias = src.cmap, src.invert, src.contrast, src.bias
 
     def _on_lock_changed(self, on: bool) -> None:
-        if on:
+        if self.sender() is self.a_lock_scale:
+            self._scale_leader = self.pane if on else None   # the pane selected now leads until the lock is turned off
+            if on and len(self.panes) > 1:
+                self.statusBar().showMessage(f"scale and limits locked to {self.pane.title()}", 5000)
+            self._apply_display()                            # off: every pane back to its own limits
+        elif on:
             self._apply_display()
 
+    def _update_cuts_panes(self, refresh: bool = True) -> None:
+        """Hand the Cuts window every pane's image (its radial profile of all panes); DQ panes are left out. A pane's
+        colour is its place in the grid."""
+        entries, current, shown = [], -1, []
+        for i, p in enumerate(self.panes):
+            if p.canvas.plane is None or p.frame is None or p.layer_role() == "dq":
+                continue
+            if p is self.pane:
+                current = len(entries)
+            shown.append(p)
+            entries.append({"plane": p.canvas.plane, "star": p.star(), "colour": i})
+        # labels: the pane's number, the part of the file name that differs, the extension when those differ
+        names = distinct_parts([p.frame.name for p in shown]) if len({p.frame.name for p in shown}) > 1 else [""] * len(shown)
+        layers = [p.layer_text() for p in shown]
+        for e, p, name, layer in zip(entries, shown, names, layers):
+            bits = [f"{self.panes.index(p) + 1}:", name, layer if len(set(layers)) > 1 or not name else ""]
+            e["label"] = " ".join(b for b in bits if b)
+        self.cuts.set_panes(entries, current, refresh=refresh)
+
+    def _link_limits(self) -> None:
+        """The scale lock: the other panes take the leading pane's display limits (ViewPane.shared_limits). The lock
+        turns itself off when its pane is closed."""
+        lead = self._scale_leader if self.a_lock_scale.isChecked() else None
+        if lead is not None and lead not in self.panes:
+            lead = self._scale_leader = None
+            self.a_lock_scale.blockSignals(True)
+            self.a_lock_scale.setChecked(False)
+            self.a_lock_scale.blockSignals(False)
+        for p in self.panes:
+            p.limits_from = lead if lead is not None and p is not lead else None
+
     def _apply_display(self) -> None:
+        self._link_limits()
         self._propagate_display()
         self.sync_display_controls()
         for p in self.panes:
@@ -1222,7 +1312,7 @@ class ViewerWindow(ThemedWindow):
             return
         lo, hi = pane.limits(pane.display)
         self._show_limit_values(lo, hi)
-        self.cuts.set_plane(pane.canvas.plane, pane.star(), (lo, hi))
+        self.cuts.set_plane(pane.canvas.plane, pane.star(), (lo, hi), pane.canvas.working)
         if pane.canvas.fit_result is not None:
             self._refit()                                    # the tiles follow the colour map and stretch
         self.colorbar.update()
@@ -1331,7 +1421,11 @@ class ViewerWindow(ThemedWindow):
         self.canvas.reset_orientation()
 
     def centre_on_star(self) -> None:
-        star = self.pane.star()
+        """Centre the view on the star; with two beams, on the one farther from the view's centre, so pressing it
+        again goes to the other beam."""
+        stars = self.pane.stars()
+        v = self.canvas.view
+        star = max(stars, key=lambda s: (s.x - v.cx) ** 2 + (s.y - v.cy) ** 2) if len(stars) > 1 else (stars[0] if stars else None)
         if star is not None:
             self.canvas.centre_on(star.x, star.y)
         else:
@@ -1374,7 +1468,7 @@ class ViewerWindow(ThemedWindow):
         kind = lay.kind if lay is not None else "sci"
         err = pane.plane_of("err") if kind not in ("err", "dq") else None
         dq = pane.plane_of("dq") if kind != "dq" else None
-        self.readout.show_cursor(fr, x, y, plane, err, dq, pane.star(), fr.header)
+        self.readout.show_cursor(fr, x, y, plane, err, dq, pane.star_near(x, y), fr.header)   # the nearer beam of a pol frame
         self._sync_pills(pane if x >= 0 else None)
         self.magnifier.set_canvas(pane.canvas)
         self.magnifier.set_pixel(x, y)
@@ -1439,6 +1533,27 @@ class ViewerWindow(ThemedWindow):
         elif self.cuts.mode.currentText() == "Gaussian fit":
             self.cuts.mode.setCurrentText(getattr(self, "_cuts_mode_before", "row cut"))
 
+    def _on_radial(self, on: bool) -> None:
+        """The Radial button: the Cuts window on its radial profile (the annulus mean and std about the star); off puts
+        the window back on the cut it showed before. The button follows the window's own mode chooser."""
+        if on:
+            if self.cuts.mode.currentText() != "radial profile":
+                self._cuts_mode_before = self.cuts.mode.currentText()
+                self.cuts.mode.setCurrentText("radial profile")
+            if not self.dock_cuts.isVisible():
+                self.a_cuts.setChecked(True)
+        elif self.cuts.mode.currentText() == "radial profile":
+            before = getattr(self, "_cuts_mode_before", "row cut")
+            self.cuts.mode.setCurrentText(before if before != "radial profile" else "row cut")
+
+    def _sync_radial(self) -> None:
+        """Keep the Radial button checked exactly while the Cuts window shows the radial profile."""
+        on = self.dock_cuts.isVisible() and self.cuts.mode.currentText() == "radial profile"
+        if self.a_radial.isChecked() != on:
+            self.a_radial.blockSignals(True)
+            self.a_radial.setChecked(on)
+            self.a_radial.blockSignals(False)
+
     def _on_aperture(self, ap, pane: ViewPane | None = None) -> None:
         """Fit mode: a circle was drawn (or cleared) on ``pane``; fit a Gaussian inside it and show the result."""
         if pane is not None and pane is not self.pane:
@@ -1461,7 +1576,8 @@ class ViewerWindow(ThemedWindow):
         c.set_fit(res)
         data, mdl, x0, y0 = gaussfit.cutouts(plane, res)
         self.cuts.set_fit(data, mdl, (x0, y0), res, c.lut(), c.display.stretch)
-        self.fit_panel.show_fit(res, self.pane.star(), self.pane.frame.header if self.pane.frame is not None else None)
+        near = self.pane.star_near(res["x"], res["y"]) if res.get("ok") else self.pane.star()
+        self.fit_panel.show_fit(res, near, self.pane.frame.header if self.pane.frame is not None else None)
         self.stats_section.setVisible(False)
         self.fit_section.setVisible(True)
         if open_window and not self.dock_cuts.isVisible():

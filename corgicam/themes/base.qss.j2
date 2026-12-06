@@ -1182,3 +1182,44 @@ QToolButton[role="pane_close"] {
     color: {{ d.label }};
     background: transparent;
 }
+
+/* ---- calibration card (ui/calib_view.py): a product that is not an image, or a banner over one that is */
+QScrollArea[role="cal_view"], QWidget[role="cal_body"] {
+    background: {{ p.surface }};
+}
+QLabel[role="cal_title"] {
+    font-family: "{{ f.heading }}";
+    font-size: {{ 16 if f.heading == "Silkscreen" else ty.size + 9 }}px;
+    font-weight: 600;
+    color: {{ p.text }};
+    background: transparent;
+}
+QLabel[role="cal_big"] {
+    font-family: "{{ f.data }}";
+    font-size: {{ ty.size * 3 }}px;
+    font-weight: 600;
+    color: {{ p.primary }};
+    background: transparent;
+    padding-top: 6px;
+}
+QLabel[role="cal_biglabel"] {
+    font-family: "{{ f.ui }}";
+    font-size: {{ ty.size }}px;
+    color: {{ p.muted }};
+    background: transparent;
+}
+QLabel[role="cal_note"] {
+    font-family: "{{ f.ui }}";
+    font-size: {{ ty.size }}px;
+    color: {{ p.text }};
+    background: transparent;
+    padding: 2px 0px 4px 0px;
+}
+QLabel[role="cal_banner"] {
+    font-family: "{{ f.ui }}";
+    font-size: {{ ty.size - 1 }}px;
+    color: {{ p.text }};
+    background: {{ p.surface_alt }};
+    border-bottom: 1px solid {{ p.line }};
+    padding: 2px 8px;
+}

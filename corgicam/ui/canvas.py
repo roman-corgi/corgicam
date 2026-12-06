@@ -338,6 +338,7 @@ class ImageCanvas(QtWidgets.QWidget):
     aperture_changed = QtCore.Signal(object)      # (xc, yc, r) in image pixels, or None; on release of a fit-mode drag
     contrast_changed = QtCore.Signal(float, float)
     frame_step = QtCore.Signal(int)               # keyboard next/previous frame
+    rendered = QtCore.Signal()                    # the image was drawn again (new limits, stretch or colour map)
     slice_step = QtCore.Signal(int)
     clicked = QtCore.Signal(float, float)         # image coords of a left click (no drag)
 
@@ -370,7 +371,8 @@ class ImageCanvas(QtWidgets.QWidget):
         self.show_dq = False
         self.dq_layers: list[dqstyle.DQLayer] = dqstyle.default_layers()   # colour/opacity/visibility per flag bit
         self.auto_cmap = "roman2"                 # what display.cmap == "auto" means for the plane shown (set by the pane)
-        self.star: tuple[float, float] | None = None
+        self.star: tuple[float, float] | None = None                   # the (first) star; stars: every image of it
+        self.stars: list[tuple[float, float]] = []
         self.reference: tuple[float, float] | None = None   # Δ reference when not the star
         self.mirror: tuple[int, int] | None = None           # the cursor of another pane, drawn dashed
         self.show_compass_sky = True                         # N/E rose from the WCS, bottom-left
@@ -513,8 +515,15 @@ class ImageCanvas(QtWidgets.QWidget):
     def dq_plane(self) -> np.ndarray | None:
         return self._dq
 
-    def set_star(self, star: tuple[float, float] | None) -> None:
-        self.star = star
+    def set_star(self, star) -> None:
+        """The star marker: one (x, y), a list of them (both beams of a polarimetry frame), or None."""
+        if star is None:
+            self.stars = []
+        elif isinstance(star, list):
+            self.stars = [tuple(s) for s in star]
+        else:
+            self.stars = [tuple(star)]
+        self.star = self.stars[0] if self.stars else None
         self.update()
 
     def set_reference(self, ref: tuple[float, float] | None) -> None:
@@ -548,6 +557,7 @@ class ImageCanvas(QtWidgets.QWidget):
         rgb = self.lut()[idx]
         self._qimage = render.rgb_to_qimage(rgb)
         self._dirty = False
+        self.rendered.emit()
 
     def rendered_image(self) -> QtGui.QImage | None:
         if self._dirty:
@@ -628,7 +638,14 @@ class ImageCanvas(QtWidgets.QWidget):
         pen = self._pen(color, 2.0)
         painter.setPen(pen)
         painter.setBrush(QtCore.Qt.BrushStyle.NoBrush)
-        cx, cy, ri, ro = w["cx"], w["cy"], w["iwa"], w["owa"]
+        centres = w.get("centres") or [(w["cx"], w["cy"])]    # a polarimetry frame: both beams
+        labels = w.get("beam_labels") or [""] * len(centres)
+        for (cx, cy), beam in zip(centres, labels):
+            self._draw_working_at(painter, w, cx, cy, beam)
+
+    def _draw_working_at(self, painter: QtGui.QPainter, w: dict, cx: float, cy: float, beam: str = "") -> None:
+        v = self.view
+        ri, ro = w["iwa"], w["owa"]
         bow = w.get("bowtie")
         if not bow:
             for r in (ri, ro):
@@ -653,6 +670,9 @@ class ImageCanvas(QtWidgets.QWidget):
         for r, name, lod in ((ri, "IWA", w["iwa_lod"]), (ro, "OWA", w["owa_lod"])):
             sx, sy = v.image_to_screen(cx, cy + r)                     # label at the top of each circle (image +y)
             painter.drawText(QtCore.QPointF(sx + 4, sy - 3), f"{name} {lod:g} λ/D")
+        if beam:                                                       # the beam's polarization under its OWA
+            sx, sy = v.image_to_screen(cx, cy - ro)
+            painter.drawText(QtCore.QPointF(sx - painter.fontMetrics().horizontalAdvance(beam) / 2, sy + 14), beam)
 
     def _ellipse(self, xc: float, yc: float, a: float, b: float, theta: float, n: int = 48) -> QtGui.QPolygonF:
         """An ellipse in image coordinates (semi-axes a along theta, b across) as a screen polygon."""
@@ -681,15 +701,16 @@ class ImageCanvas(QtWidgets.QWidget):
                 if name == "image":
                     sx, sy = v.image_to_screen(x0 - 0.5, y0 + h - 0.5)
                     painter.drawText(QtCore.QPointF(sx + 4, sy - 4), name)
-        if self.show_star and self.star is not None:
-            sx, sy = v.image_to_screen(*self.star)
+        if self.show_star and self.stars:
             painter.setPen(self._pen(colors["star"], 2.2))
             r = 9
-            painter.drawEllipse(QtCore.QPointF(sx, sy), r, r)
-            painter.drawLine(QtCore.QPointF(sx - r - 5, sy), QtCore.QPointF(sx - r + 2, sy))
-            painter.drawLine(QtCore.QPointF(sx + r - 2, sy), QtCore.QPointF(sx + r + 5, sy))
-            painter.drawLine(QtCore.QPointF(sx, sy - r - 5), QtCore.QPointF(sx, sy - r + 2))
-            painter.drawLine(QtCore.QPointF(sx, sy + r - 2), QtCore.QPointF(sx, sy + r + 5))
+            for star in self.stars:
+                sx, sy = v.image_to_screen(*star)
+                painter.drawEllipse(QtCore.QPointF(sx, sy), r, r)
+                painter.drawLine(QtCore.QPointF(sx - r - 5, sy), QtCore.QPointF(sx - r + 2, sy))
+                painter.drawLine(QtCore.QPointF(sx + r - 2, sy), QtCore.QPointF(sx + r + 5, sy))
+                painter.drawLine(QtCore.QPointF(sx, sy - r - 5), QtCore.QPointF(sx, sy - r + 2))
+                painter.drawLine(QtCore.QPointF(sx, sy + r - 2), QtCore.QPointF(sx, sy + r + 5))
         if self.reference is not None:
             sx, sy = v.image_to_screen(*self.reference)
             painter.setPen(self._pen(colors["crosshair"], 1.5))

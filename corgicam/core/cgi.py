@@ -114,6 +114,43 @@ def frame_kind(shape: tuple[int, int], header) -> str:
     return f"{nx}x{ny}" + (f" ({lvl})" if lvl else "")
 
 
+#: polarimetry before the split (L1, L2a, L2b): where corgidrp's split_image_by_polarization_state cuts the two beams
+#: out, as the pipeline recipes set it (image_center_x/y in image-area pixels, separation_diameter_arcsec) and with the
+#: plate scale and rounding it uses, so the overlay lands where the cutouts will be
+POL_SPLIT_CENTRE = (528.0, 504.0)
+POL_SEPARATION_ARCSEC = 7.85
+POL_SPLIT_PLATESCALE = 0.0218        # arcsec per pixel, as split_image_by_polarization_state assumes
+POL_BEAM_ANGLE_DEG = {"POL0": 0.0, "POL45": 45.0}
+POL_BEAM_LABELS = {"POL0": ("0°", "90°"), "POL45": ("45°", "135°")}
+
+
+def pol_beam_centres(header, shape: tuple[int, int], centre: tuple[float, float] = POL_SPLIT_CENTRE,
+                     separation_arcsec: float = POL_SEPARATION_ARCSEC) -> list[tuple[float, float, str]] | None:
+    """The two beam centres (x, y, label) of a polarimetry frame not yet split (DPAMNAME POL0/POL45 at L1, L2a or L2b),
+    in the plane's 0-based pixels, or None. The split centre is in image-area pixels (L2a/L2b's 1024 x 1024); a full
+    detector frame (L1, or L2a kept full) is shifted by the image area's corner. Each beam sits half the separation
+    from the centre, along the prism's angle: horizontal for POL0, 45° for POL45, the first beam left (and, for POL45,
+    up), as corgidrp crops them."""
+    prism = str(header.get("DPAMNAME", "")).strip().upper()
+    if prism not in POL_BEAM_ANGLE_DEG or data_level(header).upper() not in ("L1", "L2A", "L2B"):
+        return None
+    ny, nx = shape
+    x0 = y0 = 0
+    for areas in DETECTOR_AREAS.values():
+        if (ny, nx) == areas["frame"]:
+            _rows, _cols, y0, x0 = areas["image"]
+            break
+    else:
+        if (ny, nx) != (1024, 1024):
+            return None
+    a = math.radians(POL_BEAM_ANGLE_DEG[prism])
+    dx = int(round(separation_arcsec * math.cos(a) / (2 * POL_SPLIT_PLATESCALE)))
+    dy = int(round(separation_arcsec * math.sin(a) / (2 * POL_SPLIT_PLATESCALE)))
+    cx, cy = centre[0] + x0, centre[1] + y0
+    la, lb = POL_BEAM_LABELS[prism]
+    return [(cx - dx, cy + dy, la), (cx + dx, cy - dy, lb)]
+
+
 def detector_regions(shape: tuple[int, int]) -> dict[str, tuple[int, int, int, int]]:
     """Named (x0, y0, w, h) rectangles for a full detector frame, else empty."""
     ny, nx = shape
@@ -144,15 +181,50 @@ def star_location(header, shape: tuple[int, int]) -> StarInfo | None:
     """Where the star is in 0-based pixel coordinates: STARLOCX/Y, else the acquisition position EACQ_COL/ROW
     (0-based image coordinates like STARLOC, which corgidrp's crop keeps in step; -999 means unset), else CRPIX for L3+.
 
-    A polarimetry cutout (L3 and later, DPAMNAME POL0/POL45) whose keywords point off the image gets the cutout's
-    centre instead: corgidrp's split_image_by_polarization_state crops each beam about its nominal centre but leaves
-    the full-frame keywords in place (roman-corgi/corgidrp issues 1105 and 1106), so the star is nominally at the
-    centre of the cutout.
+    A polarimetry cutout (L3 and later, DPAMNAME POL0/POL45) without STARLOCX/Y on it gets the cutout's centre: corgidrp's
+    split_image_by_polarization_state crops each beam about the split centre (the recipe's image_center_x/y), so the
+    star is nominally there; EACQ_COL/ROW only matches it when the split was made about the acquisition position.
+    A polarimetry frame not yet split (L1, L2a, L2b) gets its first beam (see :func:`star_locations`).
     """
+    beams = pol_beam_centres(header, shape)
+    if beams:                               # a polarimetry frame not yet split: the first beam (see star_locations)
+        x, y, lab = beams[0]
+        return StarInfo(x, y, f"{lab} beam")
+    return _single_star(header, shape)
+
+
+def _single_star(header, shape: tuple[int, int]) -> StarInfo | None:
     star = _star_from_keywords(header)
-    if star is not None and _pol_cutout(header) and not (0 <= star.x < shape[1] and 0 <= star.y < shape[0]):
+    if _pol_cutout(header):
+        # a polarimetry beam cutout: STARLOCX/Y when a step measured it (find_star) and it lies on the cutout; else the
+        # cutout's centre, where split_image_by_polarization_state put the split centre (each beam is cropped about it).
+        # EACQ_COL/ROW and CRPIX are not used: the split carries them over as offsets from the split centre, so they
+        # are only right when the recipe split about the acquisition position itself (and stale full-frame values
+        # point off the cutout altogether, roman-corgi/corgidrp issues 1105 and 1106)
+        if star is not None and star.source == "STARLOCX/Y" and 0 <= star.x < shape[1] and 0 <= star.y < shape[0]:
+            return star
         return StarInfo(shape[1] // 2, shape[0] // 2, "pol cutout centre")
     return star
+
+
+def star_locations(header, shape: tuple[int, int]) -> list[StarInfo]:
+    """Every image of the star in the plane: the two beams of a polarimetry frame not yet split (L1, L2a, L2b; at
+    pol_beam_centres, the split settings, not EACQ_COL/ROW, which point between the beams), else the one star of
+    :func:`star_location` (or none)."""
+    beams = pol_beam_centres(header, shape)
+    if beams:
+        return [StarInfo(x, y, f"{lab} beam") for x, y, lab in beams]
+    star = _single_star(header, shape)
+    return [star] if star is not None else []
+
+
+def nearest_star(stars: list[StarInfo], x: float, y: float) -> StarInfo | None:
+    """The star image closest to (x, y) (the first when there is no position)."""
+    if not stars:
+        return None
+    if x is None or y is None or x < 0 or y < 0:
+        return stars[0]
+    return min(stars, key=lambda s: (s.x - x) ** 2 + (s.y - y) ** 2)
 
 
 def _pol_cutout(header) -> bool:

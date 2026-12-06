@@ -470,8 +470,18 @@ class ColorBar(QtWidgets.QWidget):
 
 
 # --------------------------------------------------------------------------- cuts plot
+#: line colours for several series on one plot (one per pane, by the pane's place in the grid): the Okabe-Ito set,
+#: told apart with colour-blindness and legible on light and dark surfaces
+SERIES_COLOURS = ("#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#882255", "#999933", "#AA4499")
+
+
 class ProfilePlot(QtWidgets.QWidget):
-    """A small line plot (row/column cut, radial profile, histogram) drawn with QPainter."""
+    """A small line plot (row/column cut, radial profile, histogram) drawn with QPainter.
+
+    Besides the main series it can shade a band about it (``band=(lo, hi)``, the radial profile's ±1σ), draw further
+    dashed series (``extra=[(label, y), ...]``) and mark radii or positions with labelled vertical lines
+    (``vlines=[(x, label), ...]``, the IWA and OWA) and values with horizontal lines (``hlines=[y, ...]``, the radial
+    profile's zero; drawn when inside the y range, which they do not widen; not in log y)."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -479,16 +489,43 @@ class ProfilePlot(QtWidgets.QWidget):
         self._y = np.array([])
         self._title = ""
         self._xlabel = ""
+        self._ylabel = ""
         self._marker: float | None = None
+        self._band: tuple[np.ndarray, np.ndarray] | None = None
+        self._extra: list[tuple[str, np.ndarray]] = []
+        self._vlines: list[tuple[float, str]] = []
+        self._hlines: list[float] = []
+        self._series: list[tuple[str, np.ndarray, np.ndarray, str]] = []   # further solid series with their own x
+        self._color: str | None = None
+        self.xlim: tuple[float | None, float | None] = (None, None)   # fixed axis bounds; None is automatic
+        self.ylim: tuple[float | None, float | None] = (None, None)
         self.log_y = False
         self.setMinimumHeight(110)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Expanding)
 
-    def set_series(self, x, y, title: str = "", xlabel: str = "", marker: float | None = None) -> None:
+    def set_series(self, x, y, title: str = "", xlabel: str = "", marker: float | None = None, *, ylabel: str = "",
+                   band=None, extra=(), vlines=(), hlines=(), series=(), color: str | None = None) -> None:
+        """``series``: further solid lines ``(label, x, y, colour)`` with their own x (the other panes' radial profiles);
+        ``color``: the main line's colour (the theme's by default)."""
         self._x = np.asarray(x, dtype=float)
         self._y = np.asarray(y, dtype=float)
-        self._title, self._xlabel, self._marker = title, xlabel, marker
+        self._title, self._xlabel, self._ylabel, self._marker = title, xlabel, ylabel, marker
+        self._band = None if band is None else (np.asarray(band[0], dtype=float), np.asarray(band[1], dtype=float))
+        self._extra = [(str(lab), np.asarray(v, dtype=float)) for lab, v in extra]
+        self._vlines = [(float(xv), str(lab)) for xv, lab in vlines]
+        self._hlines = [float(yv) for yv in hlines]
+        self._series = [(str(lab), np.asarray(sx_, dtype=float), np.asarray(sy_, dtype=float), str(col)) for lab, sx_, sy_, col in series]
+        self._color = color
         self.update()
+
+    def set_bounds(self, xlim=(None, None), ylim=(None, None)) -> None:
+        """Fix the axis ranges (data units, also for log y); None leaves that end automatic."""
+        self.xlim, self.ylim = tuple(xlim), tuple(ylim)
+        self.update()
+
+    def ranges(self) -> tuple[tuple[float, float], tuple[float, float]] | None:
+        """The x and y ranges drawn last ((x0, x1), (y0, y1)), y in data units; None before anything was drawn."""
+        return getattr(self, "_ranges", None)
 
     def clear(self) -> None:
         self.set_series([], [], "", "")
@@ -500,7 +537,7 @@ class ProfilePlot(QtWidgets.QWidget):
         p.fillRect(self.rect(), QtGui.QColor(pal.surface))
         p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
         fm = p.fontMetrics()
-        ml, mr, mt, mb = 56, 10, 18, 22
+        ml, mr, mt, mb = 56, 10, 18, (34 if self._xlabel else 22)
         plot = QtCore.QRectF(ml, mt, max(10, self.width() - ml - mr), max(10, self.height() - mt - mb))
         p.setPen(QtGui.QColor(pal.muted))
         p.drawText(QtCore.QPointF(ml, 13), self._title)
@@ -513,16 +550,44 @@ class ProfilePlot(QtWidgets.QWidget):
             p.end()
             return
         x, y = self._x[good], self._y[good]
-        if self.log_y:
-            y = np.log10(y)
+        tf = (lambda v: np.log10(v)) if self.log_y else (lambda v: v)
+        y = tf(y)
         x0, x1 = float(x.min()), float(x.max())
         y0, y1 = float(y.min()), float(y.max())
+        for _lab, xs, ys, _col in self._series:                 # the other series widen both ranges
+            ok = np.isfinite(xs) & np.isfinite(ys) & (ys > 0 if self.log_y else True)
+            if ok.any():
+                x0, x1 = min(x0, float(xs[ok].min())), max(x1, float(xs[ok].max()))
+                y0, y1 = min(y0, float(tf(ys[ok]).min())), max(y1, float(tf(ys[ok]).max()))
+        # the band and the extra series widen the y range
+        others = []
+        if self._band is not None and self._band[0].size == self._x.size:
+            others += [self._band[0], self._band[1]]
+        others += [v for _lab, v in self._extra if v.size == self._x.size]
+        for v in others:
+            ok = np.isfinite(v) & (v > 0 if self.log_y else True)
+            if ok.any():
+                y0, y1 = min(y0, float(tf(v[ok]).min())), max(y1, float(tf(v[ok]).max()))
         if x1 <= x0:
             x1 = x0 + 1
         if y1 <= y0:
             y1 = y0 + (abs(y0) if y0 else 1.0)
         pad = (y1 - y0) * 0.05
         y0, y1 = y0 - pad, y1 + pad
+        # the user's bounds replace the automatic ones (a log axis ignores a bound <= 0)
+        bx0, bx1 = self.xlim
+        x0 = float(bx0) if bx0 is not None else x0
+        x1 = float(bx1) if bx1 is not None else x1
+        by0, by1 = self.ylim
+        if by0 is not None and (not self.log_y or by0 > 0):
+            y0 = float(tf(by0))
+        if by1 is not None and (not self.log_y or by1 > 0):
+            y1 = float(tf(by1))
+        if x1 <= x0:
+            x1 = x0 + 1
+        if y1 <= y0:
+            y1 = y0 + 1
+        self._ranges = ((x0, x1), ((10 ** y0, 10 ** y1) if self.log_y else (y0, y1)))
         sx = lambda v: plot.left() + (v - x0) / (x1 - x0) * plot.width()  # noqa: E731
         sy = lambda v: plot.bottom() - (v - y0) / (y1 - y0) * plot.height()  # noqa: E731
         # ticks
@@ -533,27 +598,137 @@ class ProfilePlot(QtWidgets.QWidget):
         for t in np.linspace(x0, x1, 5):
             lab = stats.fmt(t, 4)
             tw = fm.horizontalAdvance(lab)
-            p.drawText(QtCore.QPointF(min(self.width() - tw - 2, max(0, sx(t) - tw / 2)), self.height() - 6), lab)
-        if self._xlabel:
-            p.drawText(QtCore.QPointF(plot.right() - fm.horizontalAdvance(self._xlabel), 13), self._xlabel)
+            p.drawText(QtCore.QPointF(min(self.width() - tw - 2, max(0, sx(t) - tw / 2)), plot.bottom() + fm.ascent() + 3), lab)
+        if self._xlabel:                                   # under the ticks, right-aligned
+            p.drawText(QtCore.QPointF(plot.right() - fm.horizontalAdvance(self._xlabel), self.height() - 4), self._xlabel)
+        p.setClipRect(plot.adjusted(0, -1, 1, 1))
+        line_col = QtGui.QColor(self._color or (pal.primary if not theming.is_dark(pal.bg) else pal.secondary))
+        # the band (±1σ) behind everything
+        if self._band is not None and self._band[0].size == self._x.size:
+            lo_b, hi_b = self._band[0][good], self._band[1][good]
+            ok = np.isfinite(lo_b) & np.isfinite(hi_b)
+            if self.log_y:
+                ok &= lo_b > 0
+            if ok.sum() >= 2:
+                poly = QtGui.QPolygonF()
+                for xi, yi in zip(x[ok], tf(hi_b[ok])):
+                    poly.append(QtCore.QPointF(sx(xi), sy(yi)))
+                for xi, yi in zip(x[ok][::-1], tf(lo_b[ok])[::-1]):
+                    poly.append(QtCore.QPointF(sx(xi), sy(yi)))
+                fill = QtGui.QColor(line_col)
+                fill.setAlpha(55)
+                p.setPen(QtCore.Qt.PenStyle.NoPen)
+                p.setBrush(fill)
+                p.drawPolygon(poly)
+                p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+        # horizontal reference lines (zero) under the data
+        if not self.log_y:
+            p.setPen(QtGui.QPen(QtGui.QColor(pal.muted), 1))
+            for yv in self._hlines:
+                if y0 <= yv <= y1:
+                    p.drawLine(QtCore.QPointF(plot.left(), sy(yv)), QtCore.QPointF(plot.right(), sy(yv)))
         # the line
         path = QtGui.QPainterPath()
         path.moveTo(sx(x[0]), sy(y[0]))
         for xi, yi in zip(x[1:], y[1:]):
             path.lineTo(sx(xi), sy(yi))
-        p.setPen(QtGui.QPen(QtGui.QColor(pal.primary if not theming.is_dark(pal.bg) else pal.secondary), 1.4))
+        p.setPen(QtGui.QPen(line_col, 1.4))
         p.drawPath(path)
+        # the other series, solid, each in its colour
+        for _lab, xs, ys, col in self._series:
+            ok = np.isfinite(xs) & np.isfinite(ys) & (ys > 0 if self.log_y else True)
+            if ok.sum() < 2:
+                continue
+            sp = QtGui.QPainterPath()
+            xo, yo = xs[ok], tf(ys[ok])
+            sp.moveTo(sx(xo[0]), sy(yo[0]))
+            for xi, yi in zip(xo[1:], yo[1:]):
+                sp.lineTo(sx(xi), sy(yi))
+            p.setPen(QtGui.QPen(QtGui.QColor(col), 1.4))
+            p.drawPath(sp)
+        # further series, dashed
+        for _lab, v in self._extra:
+            if v.size != self._x.size:
+                continue
+            ok = np.isfinite(v) & (v > 0 if self.log_y else True)
+            xe, ye = self._x[good & ok], tf(v[good & ok])
+            if xe.size < 2:
+                continue
+            path = QtGui.QPainterPath()
+            path.moveTo(sx(xe[0]), sy(ye[0]))
+            for xi, yi in zip(xe[1:], ye[1:]):
+                path.lineTo(sx(xi), sy(yi))
+            p.setPen(QtGui.QPen(QtGui.QColor(pal.action), 1.2, QtCore.Qt.PenStyle.DashLine))
+            p.drawPath(path)
         if self._marker is not None and x0 <= self._marker <= x1:
             p.setPen(QtGui.QPen(QtGui.QColor(pal.action), 1, QtCore.Qt.PenStyle.DashLine))
             p.drawLine(QtCore.QPointF(sx(self._marker), plot.top()), QtCore.QPointF(sx(self._marker), plot.bottom()))
+        for xv, lab in self._vlines:
+            if not (x0 <= xv <= x1):
+                continue
+            p.setPen(QtGui.QPen(QtGui.QColor(pal.muted), 1, QtCore.Qt.PenStyle.DotLine))
+            p.drawLine(QtCore.QPointF(sx(xv), plot.top()), QtCore.QPointF(sx(xv), plot.bottom()))
+            p.setPen(QtGui.QColor(pal.muted))
+            p.drawText(QtCore.QPointF(sx(xv) + 3, plot.bottom() - 4), lab)       # at the foot, clear of the legend
+        p.setClipping(False)
+        # legend, top right inside the plot
+        entries = [(self._ylabel or "", line_col, QtCore.Qt.PenStyle.SolidLine)] if self._ylabel else []
+        if self._band is not None and self._band[0].size == self._x.size:
+            entries.append(("±1σ band", line_col, None))
+        entries += [(lab, QtGui.QColor(pal.action), QtCore.Qt.PenStyle.DashLine) for lab, _v in self._extra]
+        entries += [(lab, QtGui.QColor(col), QtCore.Qt.PenStyle.SolidLine) for lab, _x, _y, col in self._series]
+        if self._series:                                    # many entries: one per line, top right, on a backing
+            rows = [(fm.elidedText(lab, QtCore.Qt.TextElideMode.ElideMiddle, int(plot.width() * 0.75)), col, style)
+                    for lab, col, style in entries]
+            wmax = max(fm.horizontalAdvance(lab) for lab, _c, _s in rows) + 30
+            lh = fm.height()
+            box = QtCore.QRectF(plot.right() - wmax - 8, plot.top() + 3, wmax + 4, lh * len(rows) + 4)
+            back = QtGui.QColor(pal.surface)
+            back.setAlpha(210)
+            p.fillRect(box, back)
+            for k, (lab, col, style) in enumerate(rows):
+                ly = box.top() + 2 + lh * k + fm.ascent()
+                lx = box.left() + 4
+                if style is None:
+                    fill = QtGui.QColor(col)
+                    fill.setAlpha(55)
+                    p.fillRect(QtCore.QRectF(lx, ly - fm.ascent() / 2 - 4, 16, 8), fill)
+                else:
+                    p.setPen(QtGui.QPen(col, 1.6, style))
+                    p.drawLine(QtCore.QPointF(lx, ly - fm.ascent() / 2), QtCore.QPointF(lx + 16, ly - fm.ascent() / 2))
+                p.setPen(QtGui.QColor(pal.muted))
+                p.drawText(QtCore.QPointF(lx + 22, ly), lab)
+            entries = []
+        if entries:
+            lx = plot.right() - 6
+            ly = plot.top() + fm.ascent() + 4
+            for lab, col, style in entries:
+                tw = fm.horizontalAdvance(lab)
+                lx -= tw
+                p.setPen(QtGui.QColor(pal.muted))
+                p.drawText(QtCore.QPointF(lx, ly), lab)
+                lx -= 22
+                if style is None:
+                    fill = QtGui.QColor(col)
+                    fill.setAlpha(55)
+                    p.fillRect(QtCore.QRectF(lx, ly - fm.ascent() / 2 - 4, 16, 8), fill)
+                else:
+                    p.setPen(QtGui.QPen(col, 1.4, style))
+                    p.drawLine(QtCore.QPointF(lx, ly - fm.ascent() / 2), QtCore.QPointF(lx + 16, ly - fm.ascent() / 2))
+                lx -= 12
         p.end()
 
 
 class CutsPanel(QtWidgets.QWidget):
     """Mode chooser + ProfilePlot: row cut, column cut (following the cursor), radial profile about the star, histogram;
-    the "Gaussian fit" mode shows :class:`FitImages` (the data cutout beside the model) in place of the plot."""
+    the "Gaussian fit" mode shows :class:`FitImages` (the data cutout beside the model) in place of the plot.
+
+    The radial profile is the azimuthal statistic in concentric annuli about the star (or the image centre): the
+    annulus width is chosen in ``width`` and ``radial_show`` picks the mean with its ±1σ band, the mean or the std
+    alone, or the median; the IWA and OWA are marked when the file's coronagraph is known."""
 
     MODES = ("row cut", "column cut", "radial profile", "histogram", "Gaussian fit")
+    RADIAL_SHOW = ("mean ± std", "mean", "std", "median", "median ± std")
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -571,6 +746,65 @@ class CutsPanel(QtWidgets.QWidget):
         row.addWidget(self.freeze)
         row.addStretch(1)
         lay.addLayout(row)
+        # radial profile controls: the annulus width and which statistic to plot
+        self.radial_row = QtWidgets.QWidget()
+        rrow = QtWidgets.QHBoxLayout(self.radial_row)
+        rrow.setContentsMargins(0, 0, 0, 0)
+        rrow.setSpacing(6)
+        self.radial_show = QtWidgets.QComboBox()
+        self.radial_show.addItems(self.RADIAL_SHOW)
+        self.radial_show.setToolTip("which annulus statistic is plotted; the band is ±1 standard deviation of the pixels in each annulus")
+        self.width = QtWidgets.QDoubleSpinBox()
+        self.width.setRange(0.5, 200.0)
+        self.width.setSingleStep(0.5)
+        self.width.setDecimals(1)
+        self.width.setValue(1.0)
+        self.width.setSuffix(" px")
+        self.width.setToolTip("the width of each annulus, in pixels")
+        self.width.setKeyboardTracking(False)
+        rrow.addWidget(QtWidgets.QLabel("show"))
+        rrow.addWidget(self.radial_show)
+        rrow.addWidget(QtWidgets.QLabel("annulus width"))
+        rrow.addWidget(self.width)
+        self.all_panes = QtWidgets.QCheckBox("all panes")
+        self.all_panes.setChecked(True)
+        self.all_panes.setToolTip("a profile for every pane, each in its own colour (the current pane's carries the band "
+                                  "and the IWA/OWA marks)")
+        self.all_panes.setVisible(False)
+        self.all_panes.toggled.connect(lambda _on: self.refresh())
+        rrow.addWidget(self.all_panes)
+        rrow.addStretch(1)
+        self.radial_row.setVisible(False)
+        lay.addWidget(self.radial_row)
+        self.radial_show.currentTextChanged.connect(lambda _t: self.refresh())
+        self.width.valueChanged.connect(lambda _v: self.refresh())
+        # the plot's axis bounds: blank is automatic; kept per mode
+        self.bounds_row = QtWidgets.QWidget()
+        brow = QtWidgets.QHBoxLayout(self.bounds_row)
+        brow.setContentsMargins(0, 0, 0, 0)
+        brow.setSpacing(4)
+        self.bound_edits: dict[str, QtWidgets.QLineEdit] = {}
+        for axis in ("x", "y"):
+            brow.addWidget(QtWidgets.QLabel(axis))
+            for end in ("min", "max"):
+                e = QtWidgets.QLineEdit()
+                e.setPlaceholderText("auto")
+                e.setValidator(QtGui.QDoubleValidator(e))
+                e.setMaximumWidth(78)
+                e.setToolTip(f"the plot's {axis} {end}imum; leave blank for automatic (Enter applies)")
+                e.editingFinished.connect(self._bounds_edited)
+                self.bound_edits[axis + end] = e
+                brow.addWidget(e)
+                if end == "min":
+                    brow.addWidget(QtWidgets.QLabel("–"))
+            brow.addSpacing(8)
+        self.bounds_auto = QtWidgets.QPushButton("Auto")
+        self.bounds_auto.setToolTip("clear the bounds: both axes automatic")
+        self.bounds_auto.clicked.connect(self.clear_bounds)
+        brow.addWidget(self.bounds_auto)
+        brow.addStretch(1)
+        lay.addWidget(self.bounds_row)
+        self._bounds: dict[str, tuple[tuple, tuple]] = {}      # mode -> (xlim, ylim)
         self.plot = ProfilePlot()
         lay.addWidget(self.plot, 1)
         self.fit_view = FitImages()
@@ -583,6 +817,12 @@ class CutsPanel(QtWidgets.QWidget):
         self._star = None
         self._lo_hi = (0.0, 1.0)
         self._box = None
+        self._working: dict | None = None
+        self.radial: dict | None = None           # the current pane's last radial profile (core.stats.radial_profile)
+        self.radials: list[dict] = []             # every pane's, in the order of set_panes (all panes on)
+        self._radial_cache: dict[int, tuple] = {}  # id(plane) -> (plane, (xc, yc, rmax, dr), profile)
+        self._panes: list[dict] = []              # set_panes: label, plane, star, colour index
+        self._current_entry = -1
 
     def set_fit(self, data, model, origin, res, lut, stretch: str) -> None:
         """What fit mode shows (see :meth:`FitImages.set_fit`); ``data`` None clears it."""
@@ -601,9 +841,76 @@ class CutsPanel(QtWidgets.QWidget):
         self.plot.log_y = on
         self.plot.update()
 
-    def set_plane(self, plane, star, lo_hi) -> None:
-        self._plane, self._star, self._lo_hi = plane, star, lo_hi
+    def set_plane(self, plane, star, lo_hi, working: dict | None = None) -> None:
+        """The plane the cuts are taken from, its star (a StarInfo or None), the display limits and, when known, the
+        coronagraph's working angles (core.instrument.dark_hole_pixels) for the radial profile's IWA/OWA marks."""
+        self._plane, self._star, self._lo_hi, self._working = plane, star, lo_hi, working
         self.refresh()
+
+    def radial_centre(self) -> tuple[float, float, str] | None:
+        """(x, y, source) the radial profile is taken about: the star, else the image centre."""
+        if self._plane is None:
+            return None
+        if self._star is not None:
+            return (self._star.x, self._star.y, self._star.source)
+        return ((self._plane.shape[1] - 1) / 2, (self._plane.shape[0] - 1) / 2, "image centre")
+
+    def _radial_profile(self, plane, xc: float, yc: float, rmax: float, dr: float) -> dict:
+        """The radial profile of ``plane``, computed again only when the plane, its centre, the radius or the annulus
+        width change: the display limits, the cursor and the colour map leave it alone."""
+        key = (xc, yc, rmax, dr)
+        hit = self._radial_cache.get(id(plane))
+        if hit is not None and hit[0] is plane and hit[1] == key:
+            return hit[2]
+        prof = stats.radial_profile(plane, xc, yc, rmax=rmax, dr=dr)
+        live = {id(e["plane"]) for e in self._panes} | {id(self._plane)}
+        self._radial_cache = {k: v for k, v in self._radial_cache.items() if k in live}
+        self._radial_cache[id(plane)] = (plane, key, prof)
+        return prof
+
+    @staticmethod
+    def _centre_of(plane, star) -> tuple[float, float, str]:
+        if star is not None:
+            return (star.x, star.y, star.source)
+        return ((plane.shape[1] - 1) / 2, (plane.shape[0] - 1) / 2, "image centre")
+
+    def set_panes(self, entries: list[dict], current: int, refresh: bool = True) -> None:
+        """Every pane's image for the radial profiles: dicts with ``label``, ``plane``, ``star`` (a StarInfo or None)
+        and ``colour`` (the pane's place, an index into SERIES_COLOURS); ``current`` is the current pane's entry."""
+        self._panes, self._current_entry = list(entries), current
+        self.all_panes.setVisible(len(self._panes) > 1)
+        if refresh and self.mode.currentText() == "radial profile":
+            self.refresh()
+
+    # ------------------------------------------------------------ axis bounds
+    def _bounds_edited(self) -> None:
+        def val(k):
+            t = self.bound_edits[k].text().strip()
+            try:
+                return float(t) if t else None
+            except ValueError:
+                return None
+        self._bounds[self.mode.currentText()] = ((val("xmin"), val("xmax")), (val("ymin"), val("ymax")))
+        self._show_bounds()
+        self.plot.update()
+
+    def set_bounds(self, xlim=(None, None), ylim=(None, None), mode: str | None = None) -> None:
+        """Fix the plot's axis ranges for ``mode`` (the current mode by default); None is automatic."""
+        self._bounds[mode or self.mode.currentText()] = (tuple(xlim), tuple(ylim))
+        self._show_bounds()
+
+    def clear_bounds(self) -> None:
+        self._bounds.pop(self.mode.currentText(), None)
+        self._show_bounds()
+
+    def _show_bounds(self) -> None:
+        """The boxes and the plot take the current mode's bounds."""
+        xlim, ylim = self._bounds.get(self.mode.currentText(), ((None, None), (None, None)))
+        for k, v in (("xmin", xlim[0]), ("xmax", xlim[1]), ("ymin", ylim[0]), ("ymax", ylim[1])):
+            e = self.bound_edits[k]
+            if not e.hasFocus():
+                e.setText("" if v is None else f"{v:.6g}")
+        self.plot.set_bounds(xlim, ylim)
 
     def set_cursor(self, x: int, y: int, force: bool = False) -> None:
         if self.freeze.isChecked() and not force:
@@ -619,8 +926,12 @@ class CutsPanel(QtWidgets.QWidget):
         fitting = mode == "Gaussian fit"
         self.fit_view.setVisible(fitting)
         self.plot.setVisible(not fitting)
+        self.radial_row.setVisible(mode == "radial profile")
+        self.bounds_row.setVisible(not fitting)
+        self._show_bounds()
         for w in (self.logy, self.freeze):
             w.setEnabled(not fitting)
+        self.freeze.setEnabled(mode in ("row cut", "column cut"))
         if fitting:
             self.fit_view.update()
             return
@@ -639,14 +950,36 @@ class CutsPanel(QtWidgets.QWidget):
             x, y = self._pixel
             self.plot.set_series(np.arange(plane.shape[0]), stats.col_cut(plane, x), f"column x={x}", "y", marker=y)
         elif mode == "radial profile":
-            if self._star is not None:
-                xc, yc, src = self._star.x, self._star.y, self._star.source
-            else:
-                yc, xc = (plane.shape[0] - 1) / 2, (plane.shape[1] - 1) / 2
-                src = "image centre"
+            xc, yc, src = self.radial_centre()
             rmax = min(plane.shape) / 2
-            prof = stats.radial_profile(plane, xc, yc, rmax=rmax)
-            self.plot.set_series(prof["r"], prof["mean"], f"azimuthal mean about ({xc:.1f}, {yc:.1f}) [{src}]", "r (px)")
+            dr = float(self.width.value())
+            prof = self.radial = self._radial_profile(plane, xc, yc, rmax, dr)
+            show = self.radial_show.currentText()
+            key = show.split()[0]
+            band = (prof[key] - prof["std"], prof[key] + prof["std"]) if show.endswith("± std") else None
+            w = self._working or {}
+            vlines = [(w[k], lab) for k, lab in (("iwa", "IWA"), ("owa", "OWA")) if w.get(k)]
+            xlabel = "r (px)"
+            if w.get("lod_px"):
+                xlabel += f"   1 λ/D = {w['lod_px']:.2f} px"
+            title = f"radial profile about ({xc:.1f}, {yc:.1f}) [{src}], annuli {dr:g} px wide"
+            series, color, ylabel = [], None, key
+            self.radials = [prof]
+            if self.all_panes.isChecked() and len(self._panes) > 1:
+                self.radials = []
+                for k, e in enumerate(self._panes):
+                    if k == self._current_entry:
+                        self.radials.append(prof)
+                        color = SERIES_COLOURS[e["colour"] % len(SERIES_COLOURS)]
+                        ylabel = f"{e['label']} (current)"
+                        continue
+                    ex, ey, _src = self._centre_of(e["plane"], e["star"])
+                    other = self._radial_profile(e["plane"], ex, ey, min(e["plane"].shape) / 2, dr)
+                    self.radials.append(other)
+                    series.append((e["label"], other["r"], other[key], SERIES_COLOURS[e["colour"] % len(SERIES_COLOURS)]))
+                title = f"radial profiles ({key}) of {len(self._panes)} panes about each star, annuli {dr:g} px wide"
+            self.plot.set_series(prof["r"], prof[key], title, xlabel, ylabel=ylabel, band=band, vlines=vlines,
+                                 hlines=[0.0], series=series, color=color)
         else:
             lo, hi = self._lo_hi
             where = "whole plane"
@@ -922,6 +1255,7 @@ class FrameList(QtWidgets.QWidget):
     clear_requested = QtCore.Signal()
     tile_requested = QtCore.Signal(list)       # rows to show side by side
     open_in_pane_requested = QtCore.Signal(int)   # a row for a new pane
+    subtract_requested = QtCore.Signal(int)    # a row to subtract from the current pane's image
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1004,6 +1338,9 @@ class FrameList(QtWidgets.QWidget):
             a.triggered.connect(lambda: self.selected.emit(row))
             a = menu.addAction("Open in a new pane")
             a.triggered.connect(lambda: self.open_in_pane_requested.emit(row))
+            a = menu.addAction("Subtract from the current image")
+            a.setToolTip("the current pane's image minus this file's matching plane, as a new extension of the current file")
+            a.triggered.connect(lambda: self.subtract_requested.emit(row))
         rows = self.context_rows(row)
         a = menu.addAction(f"Show {len(rows)} files side by side" if len(rows) > 1 else "Show side by side")
         a.setEnabled(bool(rows))

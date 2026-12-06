@@ -130,21 +130,32 @@ yourself are left alone. The accent box that marks the current
 pane surrounds the whole pair while one of its panes is current, and the panes lose their slice slider (the
 beams are already side by side; `.` and `,` still swap them). The toggle is remembered with the locks.
 
+With several panes each pane has its own colour bar under its image, with that pane's limits and colour map (the bar
+at the bottom, with the limit boxes, is the current pane's); View > **Colour bar in each pane** turns them off.
+
 **Lock across panes** (View menu) is DS9's lock: *Pan and zoom* keeps panes of the same image size on
-the same view; *Scale and limits* and *Colour map, invert, contrast and bias* make the display controls
-act on every pane (switch one off to give a pane its own stretch or colour map); *Cube slice* steps
+the same view; *Scale and limits* locks every pane to the display limits of the pane that is selected when you
+turn it on: the other panes showing the same extension take that pane's stretch and its limit *values* (not just the
+limit mode, so two files compare on one scale), whichever pane you select afterwards, and follow it when it shows
+another file or slice; ERR or DQ panes beside SCI keep their own. It starts off at every launch and turns itself off
+when its pane is closed. *Colour map, invert, contrast and bias* makes the colour controls act on every pane (switch
+it off to give a pane its own colour map); *Cube slice* steps
 every cube pane together; *File stepping* makes space and backspace step the file in every pane
 (compare the same extension across a sequence); *Cursor* draws a dashed crosshair at the cursor pixel
 in the other panes. The readout and magnifier always show the pane under the mouse. The locks are
 remembered.
 
 ## Overlays
-Click the **Overlay** tab beside the Display one at the centre of the colour bar (or press `O`)
+Click the **Overlay** tab beside the Display one at the centre of the colour bar (or press `O`; only one of the two
+panels is open at a time, so opening one closes the other)
 for a panel of toggle buttons: Crosshair, Star, Regions, DQ, Sky N/E, Detector X/Y, Readout (the cursor readout that floats on the image while the top row is folded) and 1-based,
 plus buttons for the DQ colours window and the Δ reference. There is no Overlay menu: this panel is the one place for the overlays
 (the shortcuts C, D, W, R, O still work without it).
 
-Star marker at `STARLOCX/Y` (else the acquisition position `EACQ_COL/ROW`, else CRPIX for L3+ products; an L3 pol cutout whose keywords still point off the image, as corgidrp's split step leaves them, uses the cutout's centre and says "pol cutout centre"), detector regions on full 1200x2200 /
+Star marker at `STARLOCX/Y` (else the acquisition position `EACQ_COL/ROW`, else CRPIX for L3+ products; an L3 or later pol beam cutout uses `STARLOCX/Y` when a step such as find_star measured it and it lies on the cutout,
+otherwise the cutout's centre, where corgidrp's split step cropped the beam about the split centre, and says "pol cutout
+centre"; `EACQ_COL/ROW` and CRPIX are not used there, because the split carries them over as offsets from its centre and
+they are only right when the recipe split about the acquisition position itself), detector regions on full 1200x2200 /
 2200x2200 frames (image area, prescan, parallel and serial overscan), crosshair (`C`), and the
 **DQ overlay** (`D`): every flagged pixel painted in the colour of its flag.
 
@@ -158,7 +169,15 @@ the rose shows where the detector axes went. **Working angles** (`W`, the IWA/OW
 outer working angles about the star: circles for the HLC and SPC wide-FOV masks, the 65° bowtie wedges for the SPC
 spectroscopy masks (about the dispersion axis, or across it for the rotated ones), labelled in λ/D. The radii come
 from the FPAM mask (IWA and OWA in λ/D), the filter (λ/D in mas) and the plate scale. They are red on the blue
-Band 1 map and blue on the red Band 4 map. Both roses follow the view's rotation and flips, and their letters are buttons: click N, E, X or Y to rotate
+Band 1 map and blue on the red Band 4 map. A polarimetry frame not yet split (`DPAMNAME` POL0 or POL45 at L1, L2a
+or L2b) gets a pair of rings on each beam, labelled 0°/90° or 45°/135°, where corgidrp's
+`split_image_by_polarization_state` cuts them out with the recipe settings (`image_center_x` 528, `image_center_y`
+504 in image-area pixels, `separation_diameter_arcsec` 7.85, at its 0.0218″/px): 180 px either side of the centre
+horizontally for POL0, 127 px along both axes for POL45 (on an L1 full frame, shifted by the image area's corner,
+1088, 13). Limits from the IWA/OWA region then use both beams' annuli. The star marker sits on each beam too (not at
+`EACQ_COL/ROW`, which points between them); the readout's offset and separation, and a Gaussian fit's Δ from the star,
+are measured from the nearer beam, the radial profile is taken about the first beam, and View > Centre on star goes to
+one beam and, pressed again, to the other. Both roses follow the view's rotation and flips, and their letters are buttons: click N, E, X or Y to rotate
 the view so that axis points straight up (any angle, not only multiples of 90°; View > Reset orientation undoes it). The Overlay panel's "DQ
 colours…" opens a small window with one row per corgidrp flag bit (bad pixel, replaced value, hot
 pixel, saturated, non-linear, cosmic ray, too bright for photon counting, …, plus "other flags" for
@@ -170,8 +189,20 @@ bit. The choices are remembered; Defaults restores the standard colours at 60 %.
 **Cuts and statistics** is a window like the header's (`T`, the Cuts button, View > Panels; drawing
 a box opens it on the histogram, which covers the box while there is one): it floats next to the viewer and snaps to its left or right edge. The drop-down
 picks row cut and column cut (following the cursor; tick "freeze" and click on the image to place
-them), radial profile (azimuthal mean about the star or the image centre) or histogram within the
-display limits; "log y" for a log axis. **Statistics** below the plot: choose the Box tool in the
+them), radial profile or histogram within the display limits; "log y" for a log axis.
+**Radial profile** (the Radial button in the toolbar, Shift+T, or the drop-down): the azimuthal
+statistics in concentric annuli about the star (`STARLOCX/Y`, else the image centre), for
+coronagraphic data: *show* picks the mean with its ±1σ band, the mean or the std alone, the median, or
+the median with the band, and *annulus width* sets how wide each annulus is in pixels. The IWA and
+OWA are marked when the file's coronagraph is known, a grey line marks zero when it is in the plot's range, and the
+axis label gives 1 λ/D in pixels. The profile is computed once per image, centre and width, not on every limit change.
+With several panes open the plot shows a profile for every pane (each about its own star, DQ panes left out), each
+line in its own colour and labelled with the pane's number and the part of its file name that differs; the current
+pane's line carries the band and the IWA/OWA marks. Untick *all panes* for the current pane alone.
+The **x** and **y** boxes under the cut chooser fix the plot's ranges (Enter applies; leave a box blank for that end to
+be automatic, **Auto** clears them all). Each cut keeps its own bounds, so a radial range does not reach the histogram. The
+Radial button follows the window: picking another cut, closing the window or choosing Fit unchecks it,
+and unchecking it returns the window to the cut it showed before. **Statistics** below the plot: choose the Box tool in the
 toolbar and drag a rectangle (Esc clears it) for n, min, max, mean, median, std, sum, MAD and the
 intensity centroid; without a box the whole plane is summarised. **Gaussian fit**: choose the Fit tool
 (it opens this window in its *Gaussian fit* view) and drag a circle (press at the centre, pull out to the
@@ -185,6 +216,37 @@ in pixels, mas, λ/D and PA, the FWHM along the major and minor axes and their m
 position angle of the major axis, peak, background, flux (volume above the background) and residual rms.
 The Gaussian fit block takes the place of Statistics while a fit exists (Esc brings Statistics back); a box and a
 fit circle replace each other. The fit is redone when the frame, layer or slice changes.
+
+## Calibration products
+corgidrp's calibration files (`DATALVL` CAL, a `DATATYPE` in the extension header) are often not
+images: a k gain is one number, an astrometric calibration a vector of named slots, a non-linearity
+table a grid of curves, a dispersion model a one-row table. When such a file is shown, the pane
+replaces the image with a **card**: the product's name, its headline values in large type (the k gain
+and read noise, the flux calibration factor, the plate scale and north angle, the bias offset…), a
+short explanation of what the product is and how the pipeline uses it, a facts list (from the
+header, with the keyword in the tooltip) and whatever shows the data best: curves (non-linearity
+per EM gain, the photon transfer curve, a spectral flux calibration, a line-spread profile, ND
+transmission against wavelength), scatter maps (core throughput or ND optical density across the
+detector, trap positions, centroids; the Roman colour map with a colour bar) and tables (detector
+parameters with their meaning, trap lists, distortion coefficients, Mueller and FPAM/FSAM matrices,
+filter offsets). Products that are images (master darks, flats, bad-pixel maps, the three detector
+noise maps, core-throughput PSF cubes, slit transmission maps) keep the image and show a one-line
+**banner** above it (the kind of dark, the number of bad pixels and their flags, the bias offset; the
+full explanation is its tooltip); the noise-map slices are labelled FPN, CIC and dark current. Files
+that hold only a binary table (the dispersion model, the spectroscopy filter offsets) open as cards
+too. A calibration type the viewer has no recipe for shows the image when the array looks like one,
+otherwise the array as a table. The Files window shows the `DATATYPE` beside CAL.
+
+## L4 throughput
+An L4 file that carries corgidrp's throughput terms (`KL_THRU`, and `CT_THRU` when present) lists **Throughput** in
+the pane's extension drop-down, after SCI, ERR and DQ (it replaces the raw KL_THRU and CT_THRU entries, which are not
+images). Picking it shows a card in place of the image, like a calibration product's: the KL modes, the KLIP and core
+throughput in large type, what the terms are, three plots against separation (**KLIP throughput** per KL mode with
+a dotted line at 1, **core throughput**, and the **FWHM** of the recovered source per KL mode; IWA and OWA marked
+when the coronagraph is known), then the numbers in tables: separation in pixels and λ/D, KLIP throughput per KL
+mode and the core throughput, and the FWHM per mode. The KL mode the pane was on (its cube slice) is drawn heavier;
+the slice keys still move it, and the caption names it. Stepping to another L4 file stays on Throughput; a file
+without one shows its image. Pick SCI to go back to the image. Modes with identical throughput draw on top of each other.
 
 ## Sequences
 Space / backspace (also PgDn / PgUp, `]` / `[`, Ctrl+Right / Ctrl+Left) step through the files; Frame >
@@ -206,8 +268,15 @@ with its files when the filter leaves none. Drag a header up or down to reorder 
 step through the files in the order shown, and **Files side by side** with nothing selected tiles them in that
 order too. The grouping is remembered between runs, the dragged order for the session. A click shows
 the file in the current pane; a right-click leaves the shown file alone and offers "Show in the
-current pane", "Open in a new pane", "Show side by side" (the selection, or that row) and "Remove". Theme menu
-switches the style; user themes go in `~/.corgicam/themes/*.toml`.
+current pane", "Open in a new pane", "Subtract from the current image", "Show side by side" (the selection, or that
+row) and "Remove". Theme menu switches the style; user themes go in `~/.corgicam/themes/*.toml`.
+
+**Subtract from the current image** takes the current pane's image (its extension and slice) minus the clicked file's
+matching plane: its extension of the same name (SCI for SCI), at the same slice when it is a cube. The difference
+becomes a new extension of the current file, named like `SCI − b_l2b.fits`, and the pane shows it; pick it again from
+the pane's extension drop-down. ERR adds in quadrature and the DQ flags are the union when both files have them.
+Subtracting the same file again replaces the extension; it lasts until corgicam closes and is not written to disk.
+Images of different sizes are refused with a warning, as are the DQ extension and a slice the other cube does not have.
 
 ## Remote
 Run corgicam on the machine with the data and see it on your laptop: [remote_xpra.md](remote_xpra.md).

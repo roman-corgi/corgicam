@@ -40,6 +40,27 @@ def expand_paths(paths: list[str], recursive: bool = False) -> list[str]:
     return out
 
 
+def distinct_parts(names: list[str]) -> list[str]:
+    """The part of each name that tells it from the others: the common start and end cut back to an ``_``, ``-``,
+    ``.`` or space boundary (corgidrp names share a long prefix and suffix). Names that are all the same come back
+    unchanged; a name left empty keeps its whole self."""
+    if len(names) < 2 or len(set(names)) == 1:
+        return list(names)
+    seps = "_-. "
+    pre = os.path.commonprefix(names)
+    while pre and pre[-1] not in seps:
+        pre = pre[:-1]
+    rev = [n[len(pre):][::-1] for n in names]
+    suf = os.path.commonprefix(rev)[::-1]
+    while suf and suf[0] not in seps:
+        suf = suf[1:]
+    out = []
+    for n in names:
+        core = n[len(pre):len(n) - len(suf)] if suf else n[len(pre):]
+        out.append(core.strip(seps) or n)
+    return out
+
+
 @dataclass
 class DisplaySettings:
     stretch: str = "linear"
@@ -70,6 +91,7 @@ class Frame:
         self._limits: dict[tuple, tuple[float, float]] = {}
         self._wcs = None
         self._wcs_tried = False
+        self.extra_layers: list[fitsio.Layer] = []      # layers made here (differences): they outlive an unload
 
     # ------------------------------------------------------------ loading
     @property
@@ -103,6 +125,7 @@ class Frame:
             return True
         try:
             self.file = fitsio.load(self.path)
+            self.file.layers.extend(self.extra_layers)
             self.error = None
         except Exception as exc:  # noqa: BLE001
             self.error = f"{type(exc).__name__}: {exc}"
@@ -177,6 +200,45 @@ class Frame:
     def header(self):
         return self.file.header if self.file is not None else fits.Header()
 
+    def subtract(self, other: "Frame", layer: str | None, slice_: int) -> fitsio.Layer:
+        """Add the layer ``layer``/``slice_`` of this file minus the matching plane of ``other`` (both loaded) and
+        return it. The other file's plane is its layer of the same name or role (SCI for SCI, the beams' difference
+        for the beams' difference; its first image otherwise) at the same slice when it is a cube. The ERR planes add
+        in quadrature and the DQ flags are the union, when both files have them at this shape. A second subtraction
+        of the same file replaces the first. ValueError when the planes differ in shape, or there is nothing to
+        subtract."""
+        lay = self.layer_named(layer)
+        if lay is None or not other.loaded:
+            raise ValueError(f"{self.name if lay is None else other.name}: no image to subtract")
+        if lay.kind == "dq":
+            raise ValueError("the DQ extension holds bit flags, not values: show an image extension to subtract")
+        theirs = other.layer_named(lay.derived or lay.name)
+        if theirs is None:
+            raise ValueError(f"{other.name}: no image to subtract")
+        if theirs.is_cube and slice_ >= theirs.n_slices:
+            raise ValueError(f"{other.name} {theirs.name} has {theirs.n_slices} slices; there is no slice {slice_ + 1} to subtract")
+        a = lay.plane(slice_)
+        b = theirs.plane(slice_ if theirs.is_cube else 0)
+        if a.shape != b.shape:
+            raise ValueError(f"the images differ in size: {self.name} {lay.name} is {a.shape[1]} x {a.shape[0]} pixels, "
+                             f"{other.name} {theirs.name} is {b.shape[1]} x {b.shape[0]}")
+        name = f"{lay.name}{f' [{lay.slice_label(slice_)}]' if lay.is_cube else ''} − {other.name}"
+        header = lay.header.copy()
+        header.add_history(f"corgicam: minus {other.path} ({theirs.name})")
+        out = fitsio.Layer(name=name, kind="other", data=np.asarray(a, dtype=float) - np.asarray(b, dtype=float),
+                           header=header, hdu_index=-1, derived="subtracted")
+        layer_name = theirs.derived or theirs.name
+        ea, eb = self.plane_of_at("err", layer, slice_), other.plane_of_at("err", layer_name, slice_)
+        if ea is not None and eb is not None and ea.shape == eb.shape == a.shape:
+            out.companions["err"] = np.hypot(ea, eb)
+        da, db = self.plane_of_at("dq", layer, slice_), other.plane_of_at("dq", layer_name, slice_)
+        if da is not None and db is not None and da.shape == db.shape == a.shape:
+            out.companions["dq"] = np.asarray(da) | np.asarray(db)
+        self.extra_layers = [x for x in self.extra_layers if x.name != name] + [out]
+        self.file.layers = [x for x in self.file.layers if x.name != name] + [out]
+        self._limits = {k: v for k, v in self._limits.items() if k[0] != name}
+        return out
+
     def limits(self, display: DisplaySettings) -> tuple[float, float]:
         return self.limits_at(self.layer_kind, self.slice, display)
 
@@ -185,7 +247,7 @@ class Frame:
         if self._wcs_tried or self.file is None:
             return self._wcs
         self._wcs_tried = True
-        hdr = self.file.sci.header
+        hdr = self.file.ext_header
         if "CTYPE1" not in hdr:
             return None
         cd = [hdr.get(k) for k in ("CD1_1", "CD1_2", "CD2_1", "CD2_2")]
@@ -208,6 +270,8 @@ class Frame:
         bits = [self.name]
         if s.get("DATALVL"):
             bits.append(s["DATALVL"])
+        if s.get("DATATYPE") and s["DATATYPE"] != "Image":
+            bits.append(s["DATATYPE"])
         if s.get("CFAMNAME"):
             bits.append(s["CFAMNAME"])
         return "  ".join(bits)

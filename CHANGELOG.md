@@ -1,6 +1,34 @@
 # Changelog
 
 ## Unreleased
+- Star position for L3+ pol cutouts: without `STARLOCX/Y` on the cutout, the cutout centre (the split centre), no longer
+  `EACQ_COL/ROW` or CRPIX even when they fall on the cutout. CAR152's simulated `EACQ` (541.1, 499.5) sits 13 px from the
+  recipe's split centre (528, 504), which put the star marker and the IWA/OWA rings 13 px off the beam.
+- Polarimetry L1/L2a/L2b frames: the star marker is drawn on both beams instead of at `EACQ_COL/ROW` between them
+  (`cgi.star_locations`, `nearest_star`; `star_location` gives the first beam); the readout and the fit's Δ use the
+  nearer beam; Centre on star alternates between the beams.
+- Polarimetry L1/L2a/L2b frames: the IWA/OWA overlay draws a pair of rings on each beam (labelled 0°/90°, 45°/135°)
+  where `split_image_by_polarization_state` crops them with the recipe settings (centre 528, 504; 7.85″;
+  `cgi.pol_beam_centres`), shifted onto L1 full frames; the IWA/OWA limit region covers both beams (`"annuli"`).
+- L4 throughput: a file with `KL_THRU` (and `CT_THRU`) lists **Throughput** in the pane's extension drop-down in
+  place of those two; picking it shows a card instead of the image (`core/throughput.py` builds it: headline values,
+  KLIP throughput, core throughput and FWHM against separation, tables of the values). The pane's KL mode is drawn
+  heavier and follows the slice keys; stepping files stays on Throughput. `Curves` gained `vlines` and `highlight`,
+  `CalCard` a `kind`; a flat curve now sits mid-plot; the readout names a card instead of saying "unreadable".
+- Panes: with several panes each has its own colour bar (`ViewPane.colorbar`, repainted on the canvas's new `rendered`
+  signal); View > Colour bar in each pane (remembered) turns them off.
+- The Display and Overlay panels open one at a time: opening one closes the other.
+- Cuts window: with several panes the radial profile plots every pane's (DQ panes left out), in the Okabe-Ito colours
+  by pane, labelled "pane number: distinct part of the file name" (`session.distinct_parts`); "all panes" turns it off.
+  x/y bound boxes fix the plot's ranges per cut mode (`ProfilePlot.set_bounds`, `CutsPanel.set_bounds`).
+- Files window: right-click > **Subtract from the current image** adds the current pane's image minus that file's
+  matching plane as a new extension of the current file (`Frame.subtract`; ERR in quadrature, DQ union), kept for the
+  session; a warning when the sizes differ.
+- Cuts window: the radial profile is computed once per plane, centre and annulus width; display limits and cursor
+  moves no longer recompute it. It draws a horizontal line at zero (`ProfilePlot` `hlines`).
+- Lock across panes > Scale and limits now shares the limit values, not just the limit mode: the pane selected when the
+  lock is turned on leads (`ViewPane.limits_from`, `shared_limits`) and every pane showing the same extension takes its
+  limits. The lock starts off at every launch (no longer remembered) and turns off when its pane closes.
 - Polarization pairs: an L3 pol frame's two slices are labelled by the prism (`DPAMNAME` POL0: 0°/90°, POL45:
   45°/135°), and **Polarization pairs side by side** (Shift+P, `--pairs`) shows them in two bound panes that step
   files, layers and slices together; Stokes cubes open a pane per plane; other files return to one pane. The
@@ -25,6 +53,19 @@
   one elided object line; the layer and WCS rows are gone (the pane bar has the layer). The instrument panel keeps the
   optical facts (filter, λ/D, dark hole, DPAM, exposure), drops the roll (the compass has it), and scrolls them with the strip.
 - Clicking a pane makes its file the current one for stepping and the Files window.
+- Radial analysis: a **Radial** toolbar button (Shift+T) opens the Cuts window on the radial profile, now the mean with a
+  ±1σ band, the mean, std or median alone, or the median with the band, in annuli of a chosen width (`stats.radial_profile`
+  gained `median` and `edges`); the IWA and OWA are marked and the axis label gives 1 λ/D in pixels. `ProfilePlot` can
+  draw a band, extra series and labelled vertical lines.
+- Calibration products: `core/calib.py` describes every corgidrp `DATATYPE` as a card (headline values, facts, an
+  explanation, curves, scatter maps, tables) and `ui/calib_view.py` draws it; a pane shows the card in place of the
+  image for products that are not images (k gain, flux calibration, detector parameters, astrometric calibration,
+  non-linearity, FPAM/FSAM and Mueller matrices, traps, core-throughput map, ND sweet spot and spectroscopy, spectral
+  flux calibration, line spread, centroids, dispersion model, filter offsets) and a banner over the image for those
+  that are (dark, flat, bad-pixel map, noise maps, core-throughput PSF cube, slit transmission). The loader keeps binary
+  tables (`FitsFile.tables`) so table-only products open; noise-map slices are labelled FPN / CIC / dark current; the
+  Files window shows the `DATATYPE`. The astrometric card draws the distortion as an arrow map (`calib.distortion_field`
+  follows corgidrp's `transform_coeff_to_map`; `VectorMap`) with the largest shift in large type.
 
 ## 0.1.0 - 2026-11-17
 First prototype: corgidrp-aware FITS loading (SCI/ERR/DQ/extra layers, KL/Stokes/wavelength cubes),

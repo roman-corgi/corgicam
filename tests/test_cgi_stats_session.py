@@ -84,7 +84,19 @@ def test_stats_and_profiles():
     assert box == (5, 5, 19, 19) and sub.shape == (15, 15)
     assert stats.row_cut(a, 10)[10] == 10 and stats.col_cut(a, 10)[10] == 10
     prof = stats.radial_profile(a, 10, 10, rmax=5)
-    assert prof["mean"][0] == 10 and prof["n"][0] == 1
+    assert prof["mean"][0] == 10 and prof["n"][0] == 1 and prof["median"][0] == 10 and prof["std"][0] == 0
+    assert list(prof["edges"][:3]) == [0, 1, 2]
+    # wider annuli: the median and std agree with numpy on the same pixels
+    rng = np.random.default_rng(0)
+    b = rng.normal(size=(40, 40))
+    prof = stats.radial_profile(b, 20, 20, rmax=9, dr=3)
+    yy, xx = np.mgrid[0:40, 0:40]
+    r = np.hypot(xx - 20, yy - 20)
+    for k in range(3):
+        sel = (r >= 3 * k) & (r < 3 * (k + 1)) if k < 2 else (r >= 6) & (r <= 9)
+        assert abs(np.median(b[sel]) - prof["median"][k]) < 1e-12 and abs(b[sel].std() - prof["std"][k]) < 1e-9
+    assert prof["r"][1] == 4.5 and len(prof["r"]) == 3
+    assert np.isnan(stats.radial_profile(np.full((5, 5), np.nan), 2, 2)["median"]).all()
     cx, cy = stats.centroid(a, 5, 5, 15, 15)
     assert abs(cx - 10) < 1e-9 and abs(cy - 10) < 1e-9
     assert stats.fmt(1234567.0) == "1.2346e+06" and stats.fmt(0.5) == "0.5" and stats.fmt(3) == "3"
@@ -260,7 +272,81 @@ def test_star_location_fallbacks():
     st = cgi.star_location(stale, (344, 344))
     assert (st.x, st.y, st.source) == (172, 172, "pol cutout centre")
     assert cgi.star_location(fits.Header({"DATALVL": "L3", "DPAMNAME": "POL45", "STARLOCX": 170.5, "STARLOCY": 171.0}), (344, 344)).source == "STARLOCX/Y"
+    # EACQ on the cutout but carried over from a split about another centre (CAR152): the cutout centre still wins
+    car152 = fits.Header({"DATALVL": "L3", "DPAMNAME": "POL0", "EACQ_COL": 40.072, "EACQ_ROW": 22.473, "CRPIX1": 10.0, "CRPIX2": 34.0})
+    assert (lambda s: (s.x, s.y, s.source))(cgi.star_location(car152, (54, 54))) == (27, 27, "pol cutout centre")
+    car152["STARLOCX"], car152["STARLOCY"] = 28.74, 25.58             # find_star measured it: trusted
+    assert cgi.star_location(car152, (54, 54)).source == "STARLOCX/Y"
+    car152["STARLOCX"] = 400.0                                          # off the cutout: the centre again
+    assert cgi.star_location(car152, (54, 54)).source == "pol cutout centre"
     stale["DPAMNAME"] = "IMAGING"                                   # not a pol cutout: the keywords are trusted as they are
     assert cgi.star_location(stale, (344, 344)).source == "EACQ_COL/ROW"
-    stale["DPAMNAME"], stale["DATALVL"] = "POL0", "L2b"             # before the split the full frame is the image
-    assert cgi.star_location(stale, (1024, 1024)).source == "EACQ_COL/ROW"
+    stale["DPAMNAME"], stale["DATALVL"] = "POL0", "L2b"             # before the split: the star is on the two beams,
+    st = cgi.star_location(stale, (1024, 1024))                     # not at EACQ_COL/ROW between them
+    assert (st.x, st.y, st.source) == (348.0, 504.0, "0° beam")
+    both = cgi.star_locations(stale, (1024, 1024))
+    assert [(b.x, b.y, b.source) for b in both] == [(348.0, 504.0, "0° beam"), (708.0, 504.0, "90° beam")]
+    assert cgi.nearest_star(both, 700, 500).source == "90° beam" and cgi.nearest_star(both, -1, -1).source == "0° beam"
+    assert cgi.nearest_star([], 1, 1) is None
+    one = fits.Header({"EACQ_COL": 31.5, "EACQ_ROW": 33.0})
+    assert [(b.x, b.y) for b in cgi.star_locations(one, (64, 64))] == [(31.5, 33.0)]
+    assert cgi.star_locations(fits.Header(), (64, 64)) == []
+
+
+def test_frame_subtract_errors(tmp_path):
+    """Frame.subtract refuses a size mismatch, a DQ plane and a missing slice; otherwise it is a float difference."""
+    import numpy as np
+    import pytest
+    from astropy.io import fits
+    from corgicam.core.session import Frame
+    fits.PrimaryHDU(data=np.arange(12, dtype=np.uint16).reshape(3, 4)).writeto(tmp_path / "a.fits")
+    fits.PrimaryHDU(data=np.full((3, 4), 5, dtype=np.uint16)).writeto(tmp_path / "b.fits")
+    fits.PrimaryHDU(data=np.zeros((4, 3))).writeto(tmp_path / "c.fits")
+    a, b, c = (Frame(str(tmp_path / f"{n}.fits")) for n in "abc")
+    for f in (a, b, c):
+        assert f.load()
+    lay = a.subtract(b, None, 0)
+    assert lay.data.dtype == float and lay.data[0, 0] == -5.0          # no unsigned wrap-around
+    assert "HISTORY" in lay.header and lay.name == "SCI − b.fits"
+    with pytest.raises(ValueError, match="differ in size"):
+        a.subtract(c, None, 0)
+    fits.PrimaryHDU(data=np.zeros((2, 3, 4))).writeto(tmp_path / "cube2.fits")
+    fits.PrimaryHDU(data=np.zeros((3, 3, 4))).writeto(tmp_path / "cube3.fits")
+    cube2, cube3 = Frame(str(tmp_path / "cube2.fits")), Frame(str(tmp_path / "cube3.fits"))
+    cube2.load()
+    cube3.load()
+    with pytest.raises(ValueError, match="no slice 3"):
+        cube3.subtract(cube2, None, 2)
+    assert cube3.subtract(cube2, None, 1).data.shape == (3, 4)
+
+
+def test_pol_beam_centres():
+    """Polarimetry frames before the split: the beams where split_image_by_polarization_state cuts them (centre
+    528, 504 in image-area pixels, 7.85 arcsec apart at 0.0218 arcsec/px), shifted onto a full detector frame."""
+    from astropy.io import fits
+    from corgicam.core import cgi
+    h0 = fits.Header({"DPAMNAME": "POL0", "DATALVL": "L2b"})
+    assert cgi.pol_beam_centres(h0, (1024, 1024)) == [(348.0, 504.0, "0°"), (708.0, 504.0, "90°")]
+    h45 = fits.Header({"DPAMNAME": "POL45", "DATALVL": "L2a"})
+    assert cgi.pol_beam_centres(h45, (1024, 1024)) == [(401.0, 631.0, "45°"), (655.0, 377.0, "135°")]
+    l1 = fits.Header({"DPAMNAME": "POL0", "DATALVL": "L1"})
+    assert cgi.pol_beam_centres(l1, (1200, 2200)) == [(348.0 + 1088, 504.0 + 13, "0°"), (708.0 + 1088, 504.0 + 13, "90°")]
+    assert cgi.pol_beam_centres(fits.Header({"DPAMNAME": "POL0", "DATALVL": "L3"}), (1024, 1024)) is None   # split already
+    assert cgi.pol_beam_centres(fits.Header({"DPAMNAME": "IMAGING", "DATALVL": "L2b"}), (1024, 1024)) is None
+    assert cgi.pol_beam_centres(h0, (300, 300)) is None                                                    # a cutout
+
+
+def test_dark_hole_pixels_pol_beams_and_annuli():
+    import numpy as np
+    from astropy.io import fits
+    from corgicam.core import instrument, stats
+    h = fits.Header({"DPAMNAME": "POL0", "DATALVL": "L2b", "FPAMNAME": "HLC12_C2R1", "CFAMNAME": "1F", "PLTSCALE": 21.8})
+    w = instrument.dark_hole_pixels(h, (512.0, 512.0), (1024, 1024))
+    assert w["centres"] == [(348.0, 504.0), (708.0, 504.0)] and w["beam_labels"] == ["0°", "90°"]
+    assert (w["cx"], w["cy"]) == (348.0, 504.0)
+    assert "centres" not in instrument.dark_hole_pixels(h, (512.0, 512.0))                          # no shape: one centre
+    img = np.zeros((1024, 1024))
+    img[504, 348 + 15] = 7.0                                                                       # inside beam 1's annulus
+    img[504, 708 - 15] = 9.0                                                                       # inside beam 2's
+    vals = stats.region_values(img, ("annuli", tuple(w["centres"]), w["iwa"], w["owa"], None, False))
+    assert vals.max() == 9.0 and 7.0 in vals and vals.size < img.size

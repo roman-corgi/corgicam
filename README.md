@@ -19,8 +19,13 @@ corgidrp: any environment with astropy, numpy, PySide6 and qtpy can run it, next
   user), colour maps with invert, right-drag contrast/bias, panner, magnifier, colour bar, zoom
   levels, rotate/flip, header window with an HDU drop-down (floats, snaps to the viewer's edge), blink, PNG export; an instrument-configuration strip (the
   optical train as in corgisim_gui's Setup View, read from the header).
-- **gpitv habits** - row/column cuts that follow the cursor, radial profile about the star, histogram,
+- **gpitv habits** - row/column cuts that follow the cursor, radial profile about the star (the Radial
+  button: mean, std or median in annuli of a chosen width, with the IWA/OWA marked), histogram,
   box statistics with centroid.
+- **Calibration products** - a k gain, flux calibration factor, detector parameters, astrometric
+  calibration, non-linearity table, dispersion model… show as a card (the values in large type, an
+  explanation, curves, scatter maps and tables) instead of pixels; darks, flats, bad-pixel and noise
+  maps keep the image under a one-line banner.
 - **Fast with many files** - adding files reads headers only; data loads when a file is shown and a
   small LRU keeps the last dozen in memory; display limits are cached per plane; the stretched plane
   is cached so contrast/bias and colour-map changes re-index instead of recomputing. Flip through a

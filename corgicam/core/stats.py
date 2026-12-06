@@ -57,7 +57,9 @@ def annulus_mask(shape: tuple[int, int], xc: float, yc: float, r_in: float, r_ou
 
 def region_values(arr: np.ndarray, region: tuple | None) -> np.ndarray:
     """The pixels of ``arr`` inside ``region``, for display limits: ``None`` (the whole plane), ``("box", x0, y0, x1, y1)``
-    or ``("annulus", xc, yc, r_in, r_out, bowtie, rotated)``. A region that holds no finite pixel gives the whole plane."""
+    or ``("annulus", xc, yc, r_in, r_out, bowtie, rotated)``, or ``("annuli", ((xc, yc), ...), r_in, r_out, bowtie,
+    rotated)`` for the same annulus about several centres (the two beams of a polarimetry frame). A region that holds
+    no finite pixel gives the whole plane."""
     if region is None:
         return arr
     kind = region[0]
@@ -65,6 +67,11 @@ def region_values(arr: np.ndarray, region: tuple | None) -> np.ndarray:
         sub, _ = box(arr, *region[1:5])
     elif kind == "annulus":
         sub = arr[annulus_mask(arr.shape[-2:], *region[1:7])]
+    elif kind == "annuli":
+        m = np.zeros(arr.shape[-2:], dtype=bool)
+        for xc, yc in region[1]:
+            m |= annulus_mask(arr.shape[-2:], xc, yc, *region[2:6])
+        sub = arr[m]
     else:
         raise ValueError(f"unknown region {kind!r}")
     if sub.size == 0 or not np.isfinite(sub).any():
@@ -83,13 +90,18 @@ def col_cut(arr: np.ndarray, x: int) -> np.ndarray:
 
 
 def radial_profile(arr: np.ndarray, xc: float, yc: float, rmax: float | None = None, dr: float = 1.0) -> dict[str, np.ndarray]:
-    """Azimuthal mean/std/n in annuli of width ``dr`` around (xc, yc)."""
+    """Azimuthal statistics in concentric annuli of width ``dr`` pixels about (xc, yc), out to ``rmax``.
+
+    Keys: ``r`` (the annulus mid-radius), ``mean``, ``std`` (population, within the annulus), ``median``, ``n`` (finite
+    pixels in the annulus) and ``edges`` (the annulus boundaries, ``nbins + 1`` of them). Empty annuli give NaN.
+    """
     a = np.asarray(arr, dtype=float)
     ny, nx = a.shape
     yy, xx = np.mgrid[0:ny, 0:nx]
     r = np.hypot(xx - xc, yy - yc)
     if rmax is None:
         rmax = float(r.max())
+    dr = max(float(dr), 1e-6)
     good = np.isfinite(a) & (r <= rmax)
     nbins = max(1, int(math.ceil(rmax / dr)))
     idx = np.minimum((r[good] / dr).astype(int), nbins - 1)
@@ -101,8 +113,20 @@ def radial_profile(arr: np.ndarray, xc: float, yc: float, rmax: float | None = N
         mean = s / n
         var = s2 / n - mean * mean
     std = np.sqrt(np.clip(var, 0, None))
+    std[n == 0] = np.nan
+    # median per annulus: sort by (annulus, value), then pick the middle of each run
+    median = np.full(nbins, np.nan)
+    if vals.size:
+        order = np.lexsort((vals, idx))
+        sv, si = vals[order], idx[order]
+        starts = np.searchsorted(si, np.arange(nbins), side="left")
+        ends = np.searchsorted(si, np.arange(nbins), side="right")
+        for b in np.nonzero(ends > starts)[0]:
+            run = sv[starts[b]:ends[b]]
+            m = run.size // 2
+            median[b] = run[m] if run.size % 2 else 0.5 * (run[m - 1] + run[m])
     radii = (np.arange(nbins) + 0.5) * dr
-    return {"r": radii, "mean": mean, "std": std, "n": n}
+    return {"r": radii, "mean": mean, "std": std, "median": median, "n": n, "edges": np.arange(nbins + 1) * dr}
 
 
 def centroid(arr: np.ndarray, x0: int, y0: int, x1: int, y1: int) -> tuple[float, float] | None:

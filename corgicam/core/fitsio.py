@@ -22,6 +22,8 @@ STOKES_LABELS = ("I", "Q", "U", "V")
 POL_PAIR_LABELS = {"POL0": ("0°", "90°"), "POL45": ("45°", "135°")}
 #: slice axes whose slices are looked at together (the automatic pair view): the two beams, the Stokes planes
 PAIR_AXES = ("polarization", "Stokes")
+#: the three planes of corgidrp's DetectorNoiseMaps product
+NOISE_MAP_LABELS = ("FPN", "CIC", "dark current")
 
 
 @dataclass
@@ -72,12 +74,29 @@ class Layer:
 
 
 @dataclass
+class Table:
+    """A binary-table HDU (the dispersion model, the filter offsets): its columns by name."""
+
+    name: str
+    header: fits.Header
+    hdu_index: int
+    columns: dict[str, np.ndarray]
+
+    @property
+    def nrows(self) -> int:
+        return int(max((np.asarray(c).shape[0] for c in self.columns.values()), default=0))
+
+
+@dataclass
 class FitsFile:
-    """A loaded file: primary header plus one layer per image HDU."""
+    """A loaded file: primary header plus one layer per image HDU and one Table per binary-table HDU (a file may hold
+    only tables: corgidrp's DispersionModel and SpecFilterOffset products)."""
 
     path: str
     pri_header: fits.Header
     layers: list[Layer]
+    tables: list[Table] = field(default_factory=list)
+    extras: dict = field(default_factory=dict)      # caches other modules hang on the file (the calibration card)
 
     @property
     def name(self) -> str:
@@ -91,8 +110,9 @@ class FitsFile:
         return None
 
     @property
-    def sci(self) -> Layer:
-        return self.layer("sci") or self.layers[0]
+    def sci(self) -> Layer | None:
+        """The first image layer (None for a table-only file)."""
+        return self.layer("sci") or (self.layers[0] if self.layers else None)
 
     @property
     def err(self) -> Layer | None:
@@ -104,13 +124,15 @@ class FitsFile:
 
     @property
     def ext_header(self) -> fits.Header:
-        return self.sci.header
+        if self.sci is not None:
+            return self.sci.header
+        return self.tables[0].header if self.tables else fits.Header()
 
     @property
     def header(self) -> fits.Header:
         """Primary and image-extension keywords merged (the extension wins)."""
         merged = fits.Header()
-        for hdr in (self.pri_header, self.sci.header):
+        for hdr in (self.pri_header, self.ext_header):
             for card in hdr.cards:
                 if card.keyword in ("COMMENT", "HISTORY", ""):
                     continue
@@ -131,7 +153,7 @@ class FitsFile:
 
     def history(self) -> list[str]:
         lines: list[str] = []
-        for hdr in (self.pri_header, self.sci.header):
+        for hdr in (self.pri_header, self.ext_header):
             if "HISTORY" in hdr:
                 lines.extend(str(h) for h in hdr["HISTORY"])
         return lines
@@ -194,6 +216,8 @@ def slice_info(hdr: fits.Header, n: int, kind: str = "sci") -> tuple[str, list[s
     dpam = str(hdr.get("DPAMNAME", "")).strip().upper()
     if n == 2 and not ctype3 and dpam in POL_PAIR_LABELS:      # an L3 pol frame: nothing names the axis but the prism
         return ("polarization", list(POL_PAIR_LABELS[dpam]))
+    if n == 3 and str(hdr.get("DATATYPE", "")).strip() == "DetectorNoiseMaps":
+        return ("noise map", list(NOISE_MAP_LABELS))
     if kind == "err":
         return ("error term", [f"term {i}" for i in range(n)])
     return ("slice", [str(i) for i in range(n)])
@@ -204,7 +228,15 @@ def load(path: str, memmap: bool = False) -> FitsFile:
     with fits.open(path, memmap=memmap, ignore_missing_simple=True, ignore_missing_end=True) as hdul:
         pri = hdul[0].header.copy()
         image_hdus = []
+        tables: list[Table] = []
         for i, hdu in enumerate(hdul):
+            if isinstance(hdu, (fits.BinTableHDU, fits.TableHDU)):
+                try:
+                    cols = {str(c.name): np.array(hdu.data[c.name]) for c in hdu.columns}
+                except Exception:  # noqa: BLE001 - unreadable table
+                    continue
+                tables.append(Table(name=str(hdu.name or f"HDU{i}").strip().upper(), header=hdu.header.copy(), hdu_index=i, columns=cols))
+                continue
             if not isinstance(hdu, (fits.PrimaryHDU, fits.ImageHDU, fits.CompImageHDU)):
                 continue
             try:
@@ -213,8 +245,10 @@ def load(path: str, memmap: bool = False) -> FitsFile:
             except Exception:  # noqa: BLE001 - unreadable data section
                 continue
             image_hdus.append((i, hdu))
-        if not image_hdus:
+        if not image_hdus and not tables:
             raise ValueError(f"{os.path.basename(path)}: no image data in any HDU")
+        if not image_hdus:
+            return FitsFile(path=os.path.abspath(path), pri_header=pri, layers=[], tables=tables)
         sci_index = image_hdus[0][0]
         layers: list[Layer] = []
         for i, hdu in image_hdus:
@@ -237,7 +271,7 @@ def load(path: str, memmap: bool = False) -> FitsFile:
     for lay in layers[1:]:
         if lay.kind in ("err", "dq") and lay.is_cube and sci.is_cube and lay.n_slices == sci.n_slices:
             lay.slice_axis, lay.slice_labels = sci.slice_axis, list(sci.slice_labels)
-    f = FitsFile(path=os.path.abspath(path), pri_header=pri, layers=layers)
+    f = FitsFile(path=os.path.abspath(path), pri_header=pri, layers=layers, tables=tables)
     f.layers.extend(pol_derived_layers(sci, f.err, f.dq))
     return f
 

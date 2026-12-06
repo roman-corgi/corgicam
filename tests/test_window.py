@@ -433,7 +433,8 @@ def test_panes_side_by_side(app, win):
     assert win.readout.texts()["layer"] == "ERR" and win.readout.texts()["value"] == "0.5"     # the readout follows the hovered pane
     win._on_cursor(-1, -1, win.panes[1])
     assert win.readout.texts()["layer"] == "SCI" and win.panes[0].canvas.mirror is None
-    # display locks: scale follows every pane, colour can be unlocked per pane
+    # display locks: scale follows every pane (once locked: it starts off), colour can be unlocked per pane
+    win.a_lock_scale.setChecked(True)
     win.set_stretch("log")
     assert all(p.display.stretch == "log" for p in win.panes)
     win.a_lock_color.setChecked(False)
@@ -1077,3 +1078,359 @@ def test_files_window_groups_by_visit(app, win, sample_dir, tmp_path):
     assert tree.topLevelItemCount() == 4 and fl.current_row() == 1 and tree.rootIsDecorated() is False
     win.open_folder(str(sample_dir))
     win.show_frame(0)
+
+
+def test_radial_button(app, win):
+    """The Radial toolbar button opens the Cuts window on the radial profile (annulus mean ± std about the star), the
+    annulus width is adjustable, the IWA/OWA are marked, and the button follows the window's own mode chooser."""
+    import numpy as np
+    win.show_frame(0)            # a_l2b: HLC, star at (31, 33)
+    win.set_pane_count(1)
+    app.processEvents()
+    assert not win.a_radial.isChecked() and win.cuts.mode.currentText() != "radial profile"
+    before = win.cuts.mode.currentText()
+    win.a_radial.trigger()
+    app.processEvents()
+    assert win.a_radial.isChecked() and win.dock_cuts.isVisible() and win.cuts.mode.currentText() == "radial profile"
+    assert win.cuts.radial_row.isVisible() and not win.cuts.freeze.isEnabled()
+    assert win.canvas.mode == "pan"                          # not a mouse mode
+    prof = win.cuts.radial
+    assert prof is not None and prof["r"][0] == 0.5 and np.isfinite(prof["mean"]).all() and np.isfinite(prof["std"]).all()
+    assert win.cuts.plot._band is not None and win.cuts.plot._ylabel == "mean"
+    assert win.cuts.plot._title.startswith("radial profile about (31.0, 33.0) [STARLOCX/Y], annuli 1 px wide")
+    assert [lab for _x, lab in win.cuts.plot._vlines] == ["IWA", "OWA"] and "λ/D" in win.cuts.plot._xlabel
+    assert win.cuts.plot._hlines == [0.0]                     # a line at zero
+    # the annulus width
+    win.cuts.width.setValue(4.0)
+    app.processEvents()
+    assert win.cuts.radial["r"][0] == 2.0 and len(win.cuts.radial["r"]) == 8 and "annuli 4 px wide" in win.cuts.plot._title
+    assert win.cuts.radial["edges"][1] == 4.0
+    # static: new display limits and cursor moves reuse the profile; only the plane, centre or width recompute it
+    prof = win.cuts.radial
+    c = win.cuts
+    c.set_plane(c._plane, c._star, (c._lo_hi[0] - 1.0, c._lo_hi[1] + 1.0), c._working)
+    c.set_cursor(3, 4)
+    assert c.radial is prof
+    c.set_plane(c._plane.copy(), c._star, c._lo_hi, c._working)
+    assert c.radial is not prof
+    # which statistic
+    win.cuts.radial_show.setCurrentText("std")
+    assert win.cuts.plot._band is None and win.cuts.plot._ylabel == "std"
+    win.cuts.radial_show.setCurrentText("median ± std")
+    assert win.cuts.plot._band is not None and win.cuts.plot._ylabel == "median"
+    win.cuts.logy.setChecked(True)
+    win.cuts.plot.grab()                                      # band and legend paint in log mode too
+    win.cuts.logy.setChecked(False)
+    # the window's chooser unchecks the button; the button restores the previous cut
+    win.cuts.mode.setCurrentText("histogram")
+    assert not win.a_radial.isChecked() and not win.cuts.radial_row.isVisible()
+    win.a_radial.trigger()
+    assert win.a_radial.isChecked() and win.cuts.mode.currentText() == "radial profile"
+    win.a_radial.trigger()
+    assert win.cuts.mode.currentText() == "histogram" and not win.a_radial.isChecked()
+    # closing the window unchecks it; Fit takes over the window and unchecks it too
+    win.a_radial.trigger()
+    win.a_cuts.setChecked(False)
+    app.processEvents()
+    assert not win.a_radial.isChecked()
+    win.a_radial.trigger()
+    win.a_mode_fit.trigger()
+    app.processEvents()
+    assert win.cuts.mode.currentText() == "Gaussian fit" and not win.a_radial.isChecked()
+    win.a_mode_pan.trigger()
+    win.cuts.mode.setCurrentText(before)
+    # a plain file without a star: about the image centre, no marks
+    win.show_frame(4)
+    win.cuts.mode.setCurrentText("radial profile")
+    app.processEvents()
+    assert win.cuts.plot._title.startswith("radial profile about (24.5, 19.5) [image centre]") and win.cuts.plot._vlines == []
+    win.cuts.mode.setCurrentText(before)
+
+
+def test_calibration_cards_in_panes(app, win, cal_dir):
+    """A calibration product that is not an image shows its card in place of the canvas (big values, facts, plots,
+    tables); an image product keeps the image under a one-line banner; science data shows neither."""
+    import os
+    win.open_paths([cal_dir])
+    win.set_pane_count(1)
+    names = [os.path.basename(f.path) for f in win.session.frames]
+    # k gain: the number in large type, the PTC curve, no canvas
+    win.show_frame(names.index("a_krn_cal.fits"))
+    app.processEvents()
+    pane = win.pane
+    assert pane.card is not None and not pane.shows_image() and pane.card_view.isVisibleTo(pane) and not pane.banner.isVisibleTo(pane)
+    texts = pane.card_view.texts()
+    assert "k gain" in texts and "8.7 ± 0.3" in texts and "k gain  detected EM electron/DN" in texts
+    assert len(pane.card_view.plots) == 1 and pane.card_view.tables == []
+    pane.card_view.grab()
+    assert win.session.frames[names.index("a_krn_cal.fits")].label() == "a_krn_cal.fits  CAL  KGain"
+    # the dispersion model: a table-only file loads and shows its card
+    win.show_frame(names.index("o_dpm_cal.fits"))
+    app.processEvents()
+    assert win.pane.frame.loaded and win.pane.frame.file.sci is None and win.pane.card.datatype == "DispersionModel"
+    assert not win.pane.shows_image() and len(win.pane.card_view.tables) == 2 and "-1.5 ± 0.02" in win.pane.card_view.texts()
+    assert win.pane.caption.fullText() == "o_dpm_cal.fits"
+    # a scatter map and a table (core throughput map), a curves plot with several series (non-linearity)
+    win.show_frame(names.index("g_ctm_cal.fits"))
+    app.processEvents()
+    assert [type(w).__name__ for w in win.pane.card_view.plots] == ["CurvesPlot", "ScatterMap"]
+    for w in win.pane.card_view.plots:
+        w.grab()
+    win.show_frame(names.index("c_ast_cal.fits"))
+    app.processEvents()
+    assert [type(w).__name__ for w in win.pane.card_view.plots] == ["VectorMap"] and win.pane.card_view.plots[0].vectors.dx.size == 169
+    win.pane.card_view.plots[0].grab()
+    win.show_frame(names.index("d_nln_cal.fits"))
+    app.processEvents()
+    assert len(win.pane.card_view.plots[0].curves.series) == 3 and win.pane.card_view.tables[0].rowCount() == 4
+    win.pane.card_view.plots[0].grab()
+    # an image product: canvas plus banner, slice labels for the noise maps
+    win.show_frame(names.index("q_drk_cal.fits"))
+    app.processEvents()
+    assert win.pane.shows_image() and win.pane.banner.isVisibleTo(win.pane) and win.pane.banner.fullText().startswith("master dark  ·  analog dark")
+    assert win.canvas.plane is not None and win.canvas.plane.shape == (64, 64)
+    win.show_frame(names.index("s_dnm_cal.fits"))
+    app.processEvents()
+    assert win.canvas.slicer.labels == ["FPN", "CIC", "dark current"] and "bias offset 100.5 ± 0.7 DN" in win.pane.banner.fullText()
+    # back to science data: no card, no banner
+    win.show_frame(0)
+    app.processEvents()
+    assert win.pane.card is None and win.pane.shows_image() and not win.pane.banner.isVisibleTo(win.pane)
+    # two panes: one on a card, one on an image
+    win.set_pane_count(2)
+    win.show_frame(names.index("b_abf_cal.fits"))
+    app.processEvents()
+    assert not win.pane.shows_image() and all(p.shows_image() for p in win.panes if p is not win.pane)
+    win.set_pane_count(1)
+
+
+def test_subtract_file(app, win, monkeypatch):
+    """Right-click a file, "Subtract from the current image": the current pane's image minus that file's matching
+    plane, as a new extension of the current file; a warning and no change when the sizes differ."""
+    import numpy as np
+    warnings = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, "warning", lambda _parent, title, text: warnings.append((title, text)))
+    menus = []
+    monkeypatch.setattr(QtWidgets.QMenu, "popup", lambda self, _pos: menus.append(self))
+    win.set_pane_count(1)
+    win.show_frame(0)                                        # a_l2b; b_l2b is twice it
+    app.processEvents()
+    a = win.canvas.plane.copy()
+    win.frame_list.show_context_menu(1, QtCore.QPoint(0, 0))
+    act = next(x for x in menus[-1].actions() if x.text() == "Subtract from the current image")
+    act.trigger()
+    app.processEvents()
+    assert warnings == []
+    assert win.pane.layer == "SCI − b_l2b.fits" and win.pane.layer_obj().derived == "subtracted"
+    assert np.allclose(win.canvas.plane, -a)
+    assert "SCI − b_l2b.fits" in [win.pane.layer_combo.itemText(i) for i in range(win.pane.layer_combo.count())]
+    fr = win.session.frames[0]
+    assert np.allclose(fr.plane_of_at("err", win.pane.layer, 0), np.hypot(0.5, 1.0))
+    assert fr.plane_of_at("dq", win.pane.layer, 0)[6, 6] == 128 | 32
+    # it outlives the file being dropped from memory, and doing it again replaces it
+    fr.unload()
+    fr.load()
+    assert fr.layer_named("SCI − b_l2b.fits") is not None
+    win.show_frame(0)
+    assert win.subtract_frame(1)
+    assert [lay.name for lay in fr.file.layers].count("SCI − b_l2b.fits") == 1
+    # a different size: a warning, nothing added
+    n = len(fr.file.layers)
+    assert not win.subtract_frame(4)                         # e_plain is 50 x 40
+    assert warnings and warnings[-1][0] == "Cannot subtract" and "differ in size" in warnings[-1][1]
+    assert "64 x 64" in warnings[-1][1] and "50 x 40" in warnings[-1][1]
+    assert len(fr.file.layers) == n
+    assert not win.subtract_frame(6)                         # unreadable
+    assert "z_broken.fits" in warnings[-1][1]
+    # a cube slice minus a plain image: the slice's label in the name
+    win.show_frame(2)
+    win.set_slice(1)
+    cube_slice = win.canvas.plane.copy()
+    assert win.subtract_frame(0)
+    assert win.pane.layer.startswith("SCI [") and win.pane.layer.endswith("] − a_l2b.fits")
+    assert not win.pane.layer_obj().is_cube and np.allclose(win.canvas.plane, cube_slice - a)
+
+
+def test_scale_lock_shares_limit_values(app, win):
+    """Scale and limits lock (off at launch): the pane selected when it is turned on leads, and every pane showing the
+    same extension takes its limit values (not just its limit mode), whichever pane is selected afterwards; ERR or
+    DQ beside SCI keep their own; off gives each pane its own; closing the leading pane turns the lock off."""
+    import pytest
+    assert not win.a_lock_scale.isChecked()
+    assert "viewer/lock_scale" not in [k for k, _a in win._lock_settings()]
+    win.set_limit_mode("minmax")
+    win.tile_frames([0, 1])                                  # a_l2b and b_l2b (twice as bright)
+    app.processEvents()
+    p0, p1 = win.panes
+    own0 = p0.frame.limits_at(p0.layer, p0.slice, p0.display)
+    own1 = p1.frame.limits_at(p1.layer, p1.slice, p1.display)
+    assert own1 != pytest.approx(own0)
+    assert p0.canvas.limits() == pytest.approx(own0) and p1.canvas.limits() == pytest.approx(own1)   # unlocked
+    # lock with the second pane selected: it leads
+    win.set_current_pane(p1)
+    win.a_lock_scale.trigger()
+    app.processEvents()
+    assert win.a_lock_scale.isChecked()
+    assert p0.canvas.limits() == pytest.approx(own1) and p1.canvas.limits() == pytest.approx(own1)
+    # selecting the other pane does not move the lock
+    win.set_current_pane(p0)
+    app.processEvents()
+    assert p0.canvas.limits() == pytest.approx(own1) and win.lo_edit.text() == f"{own1[0]:.6g}"
+    # the leader showing another file brings the others along; a follower's file keeps the leader's limits
+    win.set_current_pane(p1)
+    win.show_frame(0)
+    app.processEvents()
+    assert p0.canvas.limits() == pytest.approx(own0)
+    win.show_frame(1)
+    win.set_current_pane(p0)
+    win.show_frame(0)
+    app.processEvents()
+    assert p0.canvas.limits() == pytest.approx(own1)
+    # typed limits reach every pane, from either pane
+    win.lo_edit.setText("-3")
+    win.hi_edit.setText("7")
+    win._on_limits_edited()
+    assert p0.canvas.limits() == (-3.0, 7.0) and p1.canvas.limits() == (-3.0, 7.0)
+    win.set_limit_mode("minmax")
+    # another extension keeps its own limits
+    win.set_layer("dq")
+    app.processEvents()
+    assert p0.layer_role() == "dq" and p0.shared_limits() is None
+    assert p1.canvas.limits() == pytest.approx(own1)
+    win.set_layer("sci")
+    # the lock off: each pane its own; on again with the first pane selected: it leads now
+    win.a_lock_scale.trigger()
+    app.processEvents()
+    assert p0.canvas.limits() == pytest.approx(own0) and p1.canvas.limits() == pytest.approx(own1)
+    win.a_lock_scale.trigger()
+    app.processEvents()
+    assert p1.canvas.limits() == pytest.approx(own0)
+    # closing the leading pane turns the lock off
+    win.remove_pane(p0)
+    app.processEvents()
+    assert not win.a_lock_scale.isChecked() and win.panes[0].canvas.limits() == pytest.approx(own1)
+
+
+def test_radial_profiles_of_every_pane_and_bounds(app, win):
+    """With several panes the radial profile shows one line per pane in the pane's colour (DQ panes left out; the
+    current pane's line carries the band); "all panes" off shows the current pane alone. The x/y bounds boxes fix the
+    plot's ranges, per cut mode; blank or Auto is automatic."""
+    import numpy as np
+    from corgicam.ui.panels import SERIES_COLOURS
+    win.tile_frames([0, 1])                                  # a_l2b, b_l2b (twice as bright)
+    app.processEvents()
+    win.a_radial.trigger()
+    app.processEvents()
+    c = win.cuts
+    assert c.all_panes.isVisible() and len(c.radials) == 2 and len(c.plot._series) == 1
+    lab, _x, y, col = c.plot._series[0]
+    assert lab == "2: b" and col == SERIES_COLOURS[1] and c.plot._color == SERIES_COLOURS[0]
+    assert np.allclose(y, 2 * c.radial["mean"], equal_nan=True) and c.plot._band is not None
+    assert c.plot._title.startswith("radial profiles (mean) of 2 panes")
+    # the other pane showing DQ drops out; back to SCI it returns
+    win.set_current_pane(win.panes[1])
+    win.set_layer("dq")
+    win.set_current_pane(win.panes[0])
+    app.processEvents()
+    assert c.plot._series == [] and not c.all_panes.isVisible()
+    win.set_current_pane(win.panes[1])
+    win.set_layer("sci")
+    app.processEvents()
+    assert len(c.plot._series) == 1 and c.plot._series[0][0] == "1: a" and c.plot._color == SERIES_COLOURS[1]
+    c.all_panes.setChecked(False)
+    assert c.plot._series == [] and c.plot._title.startswith("radial profile about")
+    c.all_panes.setChecked(True)
+    # bounds: typed, per mode, Auto clears
+    c.bound_edits["xmin"].setText("2")
+    c.bound_edits["xmax"].setText("10")
+    c.bound_edits["ymax"].setText("50")
+    c.bound_edits["xmin"].editingFinished.emit()
+    c.plot.grab()
+    (x0, x1), (_y0, y1) = c.plot.ranges()
+    assert (x0, x1, y1) == (2.0, 10.0, 50.0) and c.bound_edits["ymin"].text() == ""
+    c.mode.setCurrentText("histogram")
+    assert c.bound_edits["xmin"].text() == "" and c.plot.xlim == (None, None)
+    c.mode.setCurrentText("radial profile")
+    assert c.bound_edits["xmin"].text() == "2" and c.plot.xlim == (2.0, 10.0)
+    c.bounds_auto.click()
+    assert c.plot.xlim == (None, None) and c.plot.ylim == (None, None) and c.bound_edits["xmax"].text() == ""
+    # closing a pane leaves one profile
+    win.remove_pane(win.panes[1])
+    app.processEvents()
+    assert c.plot._series == [] and len(c.radials) == 1
+
+
+def test_distinct_parts():
+    from corgicam.core.session import distinct_parts
+    assert distinct_parts(["cgi_01_t1_l3_.fits", "cgi_02_t2_l3_.fits"]) == ["01_t1", "02_t2"]
+    assert distinct_parts(["x_l3.fits", "x_l4.fits"]) == ["l3", "l4"]
+    assert distinct_parts(["a.fits", "a.fits"]) == ["a.fits", "a.fits"]
+    assert distinct_parts(["one"]) == ["one"]
+
+
+def test_colour_bar_per_pane(app, win):
+    """With several panes each pane has its own colour bar (its own limits), following re-renders; one pane hides them;
+    View > Colour bar in each pane turns them off."""
+    import pytest
+    win.set_limit_mode("minmax")
+    win.tile_frames([0, 1])
+    app.processEvents()
+    p0, p1 = win.panes
+    assert p0.colorbar.isVisible() and p1.colorbar.isVisible()
+    assert p0.colorbar.canvas is p0.canvas and p1.colorbar.canvas is p1.canvas
+    assert p1.canvas.limits() == pytest.approx(tuple(2 * v for v in p0.canvas.limits()))   # each bar reads its own pane
+    rendered = []
+    p1.canvas.rendered.connect(lambda: rendered.append(1))
+    assert p1.canvas.receivers(QtCore.SIGNAL("rendered()")) >= 2   # the pane's bar listens to its canvas
+    p1.canvas.set_limits(0, 1)
+    p1.canvas.grab()                                         # the re-render tells the bar to repaint
+    assert rendered
+    win.a_pane_colorbars.setChecked(False)
+    assert not p0.colorbar.isVisible() and not p1.colorbar.isVisible()
+    win.a_pane_colorbars.setChecked(True)
+    assert p0.colorbar.isVisible()
+    win.set_pane_count(1)
+    app.processEvents()
+    assert not win.panes[0].colorbar.isVisible()
+
+
+def test_display_and_overlay_one_at_a_time(app, win):
+    """Opening the Display panel closes the Overlay panel and the other way round; the menu actions follow."""
+    win.a_display.trigger()
+    assert win.display_popover.is_open() and win.a_display.isChecked()
+    win.a_overlay.trigger()
+    assert win.overlay_popover.is_open() and not win.display_popover.is_open()
+    assert win.a_overlay.isChecked() and not win.a_display.isChecked() and not win.display_popover.tab.isChecked()
+    win.display_popover.tab.click()
+    assert win.display_popover.is_open() and not win.overlay_popover.is_open() and not win.a_overlay.isChecked()
+    win.a_display.trigger()
+    assert not win.display_popover.is_open() and not win.overlay_popover.is_open()
+
+
+def test_working_angles_on_both_pol_beams(app, win, tmp_path):
+    """An L2b polarimetry frame (not yet split): the IWA/OWA overlay and the IWA/OWA limit region use both beams."""
+    import numpy as np
+    from conftest import _write
+    ext = {"DATALVL": "L2b", "DPAMNAME": "POL45", "FPAMNAME": "HLC12_C2R1", "CFAMNAME": "1F", "LSAMNAME": "NFOV",
+           "PLTSCALE": 21.8}
+    path = _write(tmp_path / "pol_l2b.fits", np.random.default_rng(3).normal(size=(1024, 1024)), {}, ext)
+    win.set_pane_count(1)
+    win.open_paths([path])
+    app.processEvents()
+    c = win.canvas
+    assert c.working["centres"] == [(401.0, 631.0), (655.0, 377.0)] and c.working["beam_labels"] == ["45°", "135°"]
+    win.a_working.setChecked(True)
+    c.grab()                                                   # both beams' rings and labels paint
+    win.set_limit_region("IWA/OWA")
+    assert win.pane.limit_region(win.display)[0] == "annuli"
+    win.set_limit_region("image")
+    win.a_working.setChecked(False)
+    # the star marker on both beams; the readout's offset is from the beam under the cursor; centring alternates
+    assert c.stars == [(401.0, 631.0), (655.0, 377.0)] and c.star == (401.0, 631.0)
+    win._on_cursor(650, 380, win.pane)
+    assert win.pane.star_near(650, 380).source == "135° beam"
+    win.centre_on_star()
+    first = (round(c.view.cx), round(c.view.cy))
+    win.centre_on_star()
+    second = (round(c.view.cx), round(c.view.cy))
+    assert {first, second} == {(401, 631), (655, 377)}
